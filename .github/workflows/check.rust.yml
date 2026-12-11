@@ -1,0 +1,128 @@
+name: Check Rust
+on:
+  workflow_call:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned tools
+        uses: ./.github/actions/setup
+        with:
+          tools: rust aqua:EmbarkStudios/cargo-deny
+          cache-key: lint
+      - name: Check formatting
+        run: mise run fmt:check
+      - name: Clippy
+        run: mise run lint
+      - name: Build API docs
+        run: mise run doc
+      - name: Audit dependencies across every supported target
+        run: mise run deny
+      - name: Build and lint for wasm32-unknown-unknown
+        run: mise run wasm:build
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - name: Harden runner
+        if: runner.os == 'Linux'
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned tools
+        uses: ./.github/actions/setup
+        with:
+          tools: rust github:nextest-rs/nextest
+          cache-key: test
+      - name: Unit, integration and property tests
+        run: mise run test:ci
+      - name: Documentation tests
+        run: mise run test:doc
+      - name: Release build
+        run: mise run build
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-${{ matrix.os }}
+          path: build/reports/tests/
+          if-no-files-found: warn
+  wasm:
+    name: WASM (${{ matrix.runtime }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # wasm32-unknown-unknown in Node, through wasm-bindgen-test.
+          - runtime: node
+            tools: node github:wasm-bindgen/wasm-bindgen
+          # The same binaries in workerd, the Cloudflare Workers runtime.
+          - runtime: workerd
+            tools: node github:wasm-bindgen/wasm-bindgen github:cloudflare/workerd
+          # wasm32-wasip1 under wasmtime, with no JS host.
+          - runtime: wasi
+            tools: aqua:bytecodealliance/wasmtime
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned tools
+        uses: ./.github/actions/setup
+        with:
+          tools: rust ${{ matrix.tools }}
+          cache-key: wasm
+      - name: Run the library tests as WASM
+        env:
+          RUNTIME: ${{ matrix.runtime }}
+        run: mise run "wasm:test:$RUNTIME"
+  msrv:
+    name: Minimum supported Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned tools
+        uses: ./.github/actions/setup
+        with:
+          tools: rust
+          cache-key: msrv
+      - name: Check on the oldest supported Rust
+        run: mise run msrv

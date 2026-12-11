@@ -8,6 +8,45 @@ Developer authentication for Elide Cloud: tokens signed with a developer's SSH k
 - [`spec/diagrams/`](spec/diagrams): the diagrams the specification embeds.
 - [`vectors/elide-cloud-token-vectors.json`](vectors/elide-cloud-token-vectors.json): test vectors for the Core and Extended levels.
 - [`vectors/gen_vectors.py`](vectors/gen_vectors.py): the script that generates and self-verifies the vectors.
+- [`crates/`](crates): the Rust implementation.
+- [`fuzz/`](fuzz): libFuzzer targets and their seed inputs.
+
+## Crates
+
+| Crate | What it is |
+| --- | --- |
+| `keris_core` | Token types, JWS framing and limits shared by both sides. Rust library only; no I/O, no signing, no verification. |
+| `keris_verifier` | The server side. Depends on `keris_core` only and contains no signing code. |
+| `keris_minter` | The client side. Depends on `keris_core` only. |
+| `keris_issuer` | Server-side issuance: accepting enrollments and exchanging sudo tokens for access tokens. Builds on `keris_verifier`. |
+| `keris_cli` | The `keris` binary: `keris verify`, `keris mint` and `keris issue`. Native only. |
+
+Every library crate builds for `wasm32-unknown-unknown`, the target of browsers and Cloudflare Workers, and CI keeps it so.
+
+The crates are a skeleton: framing and token types exist, signing and verification do not yet.
+
+## Development
+
+Rust, its components and its WASM targets are pinned in `rust-toolchain.toml`. [mise](https://mise.jdx.dev) reads that file and pins every other tool in `mise.toml` and `mise.lock`. CI runs the same tasks.
+
+```
+mise install          # Rust and all tools at their pinned versions
+mise run check        # format, Clippy, tests, docs, dependency audit, spelling, workflow lint
+mise run test         # unit, integration and property tests (nextest)
+mise run coverage     # tests under llvm-cov; lcov and JUnit land in build/reports
+mise run wasm:build   # library crates for wasm32-unknown-unknown
+mise run wasm:test    # library tests as WASM in Node, workerd and wasmtime, one after another
+                      # (or one runtime: wasm:test:node, wasm:test:workerd, wasm:test:wasi)
+mise run miri         # library tests under Miri, host and 32-bit (pinned nightly)
+mise run fuzz         # every fuzz target, FUZZ_SECONDS each (default 30; pinned nightly)
+mise run bench        # Criterion benchmarks
+```
+
+- Library code must not panic on any input: `unwrap`, `expect`, `panic!`, indexing and unchecked arithmetic are Clippy errors outside tests. `unsafe` is forbidden.
+- Every function that accepts bytes from outside gets a fuzz target in `fuzz/fuzz_targets` and seeds in `fuzz/seeds`.
+- The WASM tests run in Node through `wasm-bindgen-test`, and in workerd, the Cloudflare Workers runtime, through `tools/workerd-test-runner.mjs`. They include WebCrypto tests, one of which signs and verifies with ML-DSA-87; on Workers that needs the `webcrypto_modern_algorithms` compatibility flag. In a test module, `use wasm_bindgen_test::wasm_bindgen_test as test;` under the JS-host `cfg` makes every `#[test]` run there too.
+- Miri cannot run a WASM test harness, so it runs on a 32-bit target for WASM's pointer width.
+- Miri covers the pure-Rust crates. It cannot run C or assembly, so cryptographic backends are tested natively.
 
 ## Test vectors
 

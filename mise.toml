@@ -1,0 +1,149 @@
+min_version = "2026.11.1"
+
+[tools]
+# Rust itself is pinned in rust-toolchain.toml, with its components and WASM targets.
+"github:nextest-rs/nextest" = { version = "0.9.152", version_prefix = "cargo-nextest-" }
+"github:taiki-e/cargo-llvm-cov" = "0.9.4"
+# No prebuilt binary for Apple silicon, so this one is built from source.
+"cargo:cargo-fuzz" = "0.13.2"
+"aqua:EmbarkStudios/cargo-deny" = "0.22.3"
+"aqua:rhysd/actionlint" = "1.7.12"
+"aqua:zizmorcore/zizmor" = "1.33.1"
+"aqua:crate-ci/typos" = "1.53.0"
+# Must equal the `wasm-bindgen` crate version in Cargo.toml: the test runner and the crate
+# share a binary format that changes between releases.
+"github:wasm-bindgen/wasm-bindgen" = "0.2.130"
+# The JS runtimes the WASM tests run in: Node, and workerd, which is what Cloudflare Workers run on.
+node = "26.15.0"
+"github:cloudflare/workerd" = "1.20261209.1"
+"aqua:bytecodealliance/wasmtime" = "48.0.11"
+
+[env]
+# The one nightly pin. Miri and libFuzzer need unstable compiler features.
+KERIS_NIGHTLY = "nightly-2026-12-09"
+# The oldest Rust the crates promise to build on; keep equal to `rust-version` in Cargo.toml.
+KERIS_MSRV = "1.91.0"
+
+[settings]
+lockfile = true
+# Let mise install and activate the toolchain that rust-toolchain.toml names.
+idiomatic_version_file_enable_tools = ["rust"]
+
+# Cargo looks for subcommands in ~/.cargo/bin before PATH, so a stale local install would win
+# over the pinned tool. Tasks therefore call the pinned binaries by name (`cargo-nextest`, not
+# `cargo nextest`) wherever the tool allows it.
+
+[tasks.fmt]
+description = "Format all Rust code"
+run = "cargo fmt --all"
+
+[tasks."fmt:check"]
+description = "Fail if any Rust code is unformatted"
+run = "cargo fmt --all --check"
+
+[tasks.lint]
+description = "Clippy on every target, warnings denied"
+run = "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings"
+
+[tasks.build]
+description = "Release build of the workspace"
+run = "cargo build --workspace --release --locked"
+
+[tasks.test]
+description = "Unit, integration and property tests through nextest"
+run = "cargo-nextest nextest run --workspace --all-features --locked"
+
+[tasks."test:ci"]
+description = "Tests with the CI profile, which writes JUnit to build/reports/tests"
+run = "cargo-nextest nextest run --workspace --all-features --locked --profile ci"
+
+[tasks."test:doc"]
+description = "Documentation tests, which nextest does not run"
+run = "cargo test --workspace --doc --all-features --locked"
+
+[tasks.doc]
+description = "Build API docs, warnings denied"
+env = { RUSTDOCFLAGS = "-D warnings" }
+run = "cargo doc --workspace --no-deps --all-features --locked"
+
+[tasks.deny]
+description = "Audit advisories, licenses, bans and sources"
+# Named explicitly because rustup puts ~/.cargo/bin, and any old cargo-deny in it, first on PATH.
+run = "mise exec aqua:EmbarkStudios/cargo-deny -- cargo-deny --locked --workspace check"
+
+[tasks.msrv]
+description = "Check the workspace on the oldest supported Rust"
+run = [
+  "rustup toolchain install $KERIS_MSRV --profile minimal",
+  "cargo +$KERIS_MSRV check --workspace --all-features --locked",
+]
+
+[tasks.coverage]
+description = "Tests under llvm-cov; writes lcov and JUnit under build/reports"
+run = [
+  "mkdir -p build/reports/coverage",
+  "cargo-llvm-cov llvm-cov nextest --workspace --all-features --locked --profile ci --lcov --output-path build/reports/coverage/lcov.info",
+  "cargo-llvm-cov llvm-cov report --summary-only",
+]
+
+[tasks."wasm:build"]
+description = "Build and lint the library crates for browsers and Cloudflare Workers"
+run = [
+  "cargo build --workspace --exclude keris_cli --target wasm32-unknown-unknown --locked",
+  "cargo clippy --workspace --exclude keris_cli --target wasm32-unknown-unknown --locked -- -D warnings",
+]
+
+[tasks."wasm:test:node"]
+description = "Run the library crates' tests as wasm32-unknown-unknown, in Node through wasm-bindgen-test"
+env = { CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER = "wasm-bindgen-test-runner" }
+run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-unknown-unknown --locked"
+
+[tasks."wasm:test:workerd"]
+description = "Run the same tests in workerd, the Cloudflare Workers runtime"
+env = { CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER = "node {{config_root}}/tools/workerd-test-runner.mjs" }
+run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-unknown-unknown --locked"
+
+[tasks."wasm:test:wasi"]
+description = "Run the same tests as wasm32-wasip1, under wasmtime, with no JS host at all"
+env = { CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime run" }
+run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-wasip1 --locked"
+
+[tasks."wasm:test"]
+description = "Run the WASM tests in every runtime"
+# One after another: the Node and workerd runs share a build directory.
+run = [{ task = "wasm:test:node" }, { task = "wasm:test:workerd" }, { task = "wasm:test:wasi" }]
+
+[tasks.miri]
+description = "Run the library crates' tests under Miri, on the host and on a 32-bit target"
+env = { MIRIFLAGS = "-Zmiri-strict-provenance", PROPTEST_CASES = "8" }
+run = [
+  "rustup toolchain install $KERIS_NIGHTLY --profile minimal --component miri,rust-src",
+  "cargo +$KERIS_NIGHTLY miri nextest run --workspace --exclude keris_cli --all-features --locked",
+  # Miri cannot run a WASM test harness. A 32-bit target has WASM's pointer width, which is
+  # where its arithmetic and layout differ from a 64-bit host.
+  "cargo +$KERIS_NIGHTLY miri nextest run --workspace --exclude keris_cli --all-features --locked --target i686-unknown-linux-gnu",
+]
+
+[tasks.fuzz]
+description = "Run every fuzz target for FUZZ_SECONDS each (default 30)"
+run = "sh fuzz/run.sh"
+
+[tasks.bench]
+description = "Criterion benchmarks"
+run = "cargo bench --workspace --locked"
+
+[tasks."bench:smoke"]
+description = "Run each benchmark once, as a correctness check"
+run = "cargo bench --workspace --locked -- --test"
+
+[tasks."lint:workflows"]
+description = "Lint and audit GitHub Actions workflows"
+run = ["actionlint", "zizmor --offline ."]
+
+[tasks.typos]
+description = "Spell-check the repository"
+run = "typos"
+
+[tasks.check]
+description = "Everything a pull request must pass that runs on stable"
+depends = ["fmt:check", "lint", "test", "test:doc", "doc", "deny", "typos", "lint:workflows", "wasm:build", "wasm:test"]

@@ -1,0 +1,43 @@
+name: Check Benchmarks
+on:
+  workflow_call:
+    inputs:
+      full:
+        description: Measure the benchmarks instead of only checking that they run
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  bench:
+    name: Benchmarks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned tools
+        uses: ./.github/actions/setup
+        with:
+          tools: rust
+          cache-key: bench
+      - name: Check benchmark correctness
+        run: mise run bench:smoke
+      # Hosted runners are noisy: these numbers are evidence to read, not a regression gate.
+      - name: Measure
+        if: inputs.full
+        run: mise run bench
+      - name: Upload Criterion reports
+        if: inputs.full
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: criterion
+          path: target/criterion/
+          if-no-files-found: error
+          retention-days: 30

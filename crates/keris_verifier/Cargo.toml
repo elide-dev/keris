@@ -1,0 +1,24 @@
+[package]
+name = "keris_verifier"
+description = "Verify Elide Cloud tokens; contains no signing code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+categories.workspace = true
+keywords.workspace = true
+
+[lib]
+bench = false
+
+[dependencies]
+keris_core.workspace = true
+
+# Tests on wasm32-unknown-unknown run in a JS host through wasm-bindgen-test.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
+wasm-bindgen-test.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,33 @@
+name: Set up Keris
+description: Install the tools pinned in mise.toml and mise.lock, and restore the Cargo build cache
+inputs:
+  tools:
+    description: Space-separated mise tools to install; empty installs every tool in mise.toml
+    default: ""
+  cache-key:
+    description: Extra key that separates this job's Cargo build cache from other jobs'
+    default: default
+runs:
+  using: composite
+  steps:
+    - name: Install mise and pinned tools
+      uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      with:
+        version: "2026.11.1"
+        install_args: ${{ inputs.tools }}
+        cache: true
+    - name: Restore Cargo build cache
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: ${{ inputs.cache-key }}
+        workspaces: |
+          .
+          fuzz
+        # Only the main branch writes the cache, so a pull request cannot poison it.
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - name: Show toolchain
+      shell: bash
+      run: |
+        mise --version
+        rustc --version
+        cargo --version

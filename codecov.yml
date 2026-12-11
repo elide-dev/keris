@@ -1,0 +1,15 @@
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 1%
+    patch:
+      default:
+        target: 90%
+flags:
+  rust:
+    paths: [crates/]
+ignore:
+  - "fuzz/"
+  - "crates/*/benches/"

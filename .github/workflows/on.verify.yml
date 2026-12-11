@@ -1,0 +1,44 @@
+name: Verify
+on:
+  workflow_call:
+    inputs:
+      fuzz-seconds:
+        description: How long to run each fuzz target
+        type: number
+        default: 60
+      full-bench:
+        description: Measure the benchmarks instead of only checking that they run
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  hygiene:
+    uses: ./.github/workflows/check.hygiene.yml
+  rust:
+    uses: ./.github/workflows/check.rust.yml
+  safety:
+    uses: ./.github/workflows/check.safety.yml
+    with:
+      fuzz-seconds: ${{ inputs.fuzz-seconds }}
+  coverage:
+    uses: ./.github/workflows/check.coverage.yml
+    permissions:
+      contents: read
+      id-token: write
+  benchmarks:
+    uses: ./.github/workflows/check.bench.yml
+    with:
+      full: ${{ inputs.full-bench }}
+  ready:
+    name: Ready
+    if: always()
+    needs: [hygiene, rust, safety, coverage, benchmarks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every check
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 -c 'import json, os; assert all(j["result"] == "success" for j in json.loads(os.environ["RESULTS"]).values())'

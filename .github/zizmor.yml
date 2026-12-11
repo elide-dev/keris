@@ -1,0 +1,4 @@
+rules:
+  # Local workflows and actions are referenced as `./...`, as in our other repositories.
+  self-repository:
+    disable: true

@@ -1,0 +1,20 @@
+[package]
+name = "keris_minter"
+description = "Mint Elide Cloud tokens with SSH and device keys"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+categories.workspace = true
+keywords.workspace = true
+
+[lib]
+bench = false
+
+[dependencies]
+keris_core.workspace = true
+
+[lints]
+workspace = true

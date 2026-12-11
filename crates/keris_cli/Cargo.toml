@@ -1,0 +1,27 @@
+[package]
+name = "keris_cli"
+description = "The keris command: mint, verify and issue Elide Cloud tokens"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+categories.workspace = true
+keywords.workspace = true
+
+[[bin]]
+name = "keris"
+path = "src/main.rs"
+bench = false
+
+[dependencies]
+keris_issuer.workspace = true
+keris_verifier.workspace = true
+usage-rs.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+
+[lints]
+workspace = true

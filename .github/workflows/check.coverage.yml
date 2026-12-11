@@ -1,0 +1,57 @@
+name: Check Coverage
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # Codecov upload authenticates with OIDC, not a stored token.
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned tools
+        uses: ./.github/actions/setup
+        with:
+          tools: rust github:nextest-rs/nextest github:taiki-e/cargo-llvm-cov
+          cache-key: coverage
+      - name: Test with coverage
+        run: mise run coverage
+      - name: Archive reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: build/reports/
+          if-no-files-found: error
+      - name: Upload coverage to Codecov
+        if: ${{ !cancelled() && vars.CODECOV_ENABLED != 'false' && github.event.pull_request.head.repo.fork != true }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          slug: ${{ github.repository }}
+          disable_search: true
+          fail_ci_if_error: true
+          flags: rust
+          files: build/reports/coverage/lcov.info
+      - name: Upload test results to Codecov
+        if: ${{ !cancelled() && vars.CODECOV_ENABLED != 'false' && github.event.pull_request.head.repo.fork != true }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          slug: ${{ github.repository }}
+          disable_search: true
+          fail_ci_if_error: true
+          report_type: test_results
+          flags: rust
+          files: build/reports/tests/ci/junit.xml

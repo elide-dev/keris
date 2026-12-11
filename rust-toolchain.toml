@@ -1,0 +1,12 @@
+# The one stable toolchain pin. rustup reads this file directly, and mise reads it too
+# (see `idiomatic_version_file_enable_tools` in mise.toml), so both agree without a second pin.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt", "llvm-tools"]
+targets = [
+  # Browsers and Cloudflare Workers: no operating system, the host supplies everything.
+  "wasm32-unknown-unknown",
+  # Same instruction set with a WASI system layer, so the test suites can run under wasmtime.
+  "wasm32-wasip1",
+]

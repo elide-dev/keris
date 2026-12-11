@@ -1,0 +1,9 @@
+target/
+/build/
+.DS_Store
+__pycache__/
+*.py[cod]
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/
+# Proptest failure seeds are committed on purpose: see crates/*/proptest-regressions.

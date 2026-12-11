@@ -1,0 +1,80 @@
+[workspace]
+members = ["crates/keris_core", "crates/keris_verifier", "crates/keris_minter", "crates/keris_issuer", "crates/keris_cli"]
+# The fuzz crate needs nightly and libFuzzer, so it is its own workspace.
+exclude = ["fuzz"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+license = "Apache-2.0"
+repository = "https://github.com/elide-dev/keris"
+authors = ["Elide Technologies, Inc."]
+categories = ["authentication", "cryptography"]
+keywords = ["jwt", "jws", "post-quantum", "ssh", "elide"]
+
+[workspace.dependencies]
+keris_core = { path = "crates/keris_core", version = "0.1.0" }
+keris_verifier = { path = "crates/keris_verifier", version = "0.1.0" }
+keris_issuer = { path = "crates/keris_issuer", version = "0.1.0" }
+
+thiserror = { version = "2.0.21" }
+usage-rs = { version = "7.6.0" }
+
+# Test and measurement only.
+# No `fork` or `timeout`: they spawn processes, which WASM cannot do.
+proptest = { version = "1.12.0", default-features = false, features = ["std", "bit-set"] }
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+assert_cmd = { version = "2.2.2" }
+serde_json = { version = "1.0.157" }
+
+# WASM in a JS host (browsers, Cloudflare Workers, Node). `wasm-bindgen` is pinned exactly,
+# because it must equal the wasm-bindgen CLI version in mise.toml.
+wasm-bindgen = { version = "=0.2.130" }
+wasm-bindgen-test = { version = "0.3.80" }
+wasm-bindgen-futures = { version = "0.4.80" }
+js-sys = { version = "0.3.107" }
+# Not used directly: enabling `wasm_js` lets proptest seed its generator from the JS host.
+getrandom = { version = "0.4.4", features = ["wasm_js"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+missing_debug_implementations = "deny"
+unreachable_pub = "deny"
+unused_must_use = "deny"
+warnings = { level = "deny", priority = -1 }
+
+[workspace.lints.clippy]
+# Verifiers must reject, never panic, on hostile input.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+arithmetic_side_effects = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+disallowed_methods = "deny"
+disallowed_macros = "deny"
+disallowed_types = "deny"
+implicit_clone = "deny"
+redundant_clone = "deny"
+needless_collect = "deny"
+large_stack_arrays = "deny"
+must_use_candidate = "deny"
+missing_errors_doc = "deny"
+missing_panics_doc = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.bench]
+debug = "line-tables-only"

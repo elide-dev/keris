@@ -1,0 +1,30 @@
+[package]
+name = "keris-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Not a member of the root workspace: this crate needs nightly and libFuzzer.
+[workspace]
+
+[dependencies]
+keris_core = { path = "../crates/keris_core" }
+libfuzzer-sys = "=0.4.13"
+
+# One target per entry point that accepts bytes from outside. Add a target with every new parser.
+[[bin]]
+name = "compact"
+path = "fuzz_targets/compact.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "typ"
+path = "fuzz_targets/typ.rs"
+test = false
+doc = false
+bench = false

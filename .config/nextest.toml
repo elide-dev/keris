@@ -1,0 +1,16 @@
+[store]
+dir = "build/reports/tests"
+
+[profile.default]
+fail-fast = false
+retries = 0
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+[profile.ci.junit]
+path = "junit.xml"
+store-success-output = false
+store-failure-output = true
+
+# Miri interprets every instruction, so the same tests need far longer.
+[profile.default-miri]
+slow-timeout = { period = "120s", terminate-after = 5 }

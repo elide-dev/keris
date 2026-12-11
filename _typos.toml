@@ -1,0 +1,21 @@
+[files]
+# Vectors and diagrams hold base64 and binary data, not prose.
+extend-exclude = ["vectors/*.json", "spec/diagrams/", "fuzz/seeds/", "*.lock"]
+
+[default]
+# Encoded tokens, keys, digests and commit hashes quoted in prose and workflows.
+extend-ignore-re = [
+  "[A-Za-z0-9_+/=-]{24,}",
+  # Indented continuation lines of a wrapped token in the specification's examples.
+  "(?m)^\\s{2,}[A-Za-z0-9_+/=.:-]+$",
+]
+
+[default.extend-words]
+# Claim and header names from the token specification.
+htm = "htm"
+htu = "htu"
+ath = "ath"
+jkt = "jkt"
+# CBOR Object Signing and Encryption.
+COSE = "COSE"
+mis = "mis"

@@ -1,0 +1,43 @@
+[package]
+name = "keris_core"
+description = "Shared token types and JWS framing for Keris, the Elide Cloud token library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+categories.workspace = true
+keywords.workspace = true
+
+[lib]
+# Linked only into other Rust crates; never built as a C or dynamic library.
+crate-type = ["rlib"]
+bench = false
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true
+
+# Benchmarks are native only: Criterion does not build for WASM, and it compiles C, which
+# Miri's cross-target runs have no compiler for.
+[target.'cfg(not(any(target_family = "wasm", miri)))'.dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "framing"
+harness = false
+
+# Tests on wasm32-unknown-unknown run in a JS host through wasm-bindgen-test.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
+wasm-bindgen-test.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+getrandom.workspace = true
+
+[lints]
+workspace = true
