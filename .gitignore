@@ -7,3 +7,8 @@ __pycache__/
 /fuzz/artifacts/
 /fuzz/coverage/
 # Proptest failure seeds are committed on purpose: see crates/*/proptest-regressions.
+
+# Specification toolchain state, and diagrams rendered from spec/diagrams/*.mmd
+/spec/.venv/
+/spec/node_modules/
+/spec/diagrams/*.svg

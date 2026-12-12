@@ -1,0 +1,525 @@
+<style>
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&display=swap");
+/* Keris specification theme, shared with the Rote specification
+ * (github.com/elide-dev/rote, spec/theme.include).
+ *
+ * Palette and type come from Elide's design tokens
+ * (github.com/elide-dev/components, packages/tokens): the neutral scale for
+ * surfaces and rules, royal purple for the accent, magenta for hardware-held
+ * and encrypted marks. Bikeshed's own palette variables are remapped onto them
+ * so its boilerplate (ToC, definition panels, notes) follows without restyling.
+ *
+ * Body text uses the reader's system font. Code uses JetBrains Mono, loaded
+ * from Google Fonts, with a system monospace fallback.
+ */
+:root:root {
+  color-scheme: light dark;
+
+  --r-bg: #fcfbfe;
+  --r-surface: #ffffff;
+  --r-sunken: #f5f5f8;
+  --r-text: #1e1d26;
+  --r-strong: #0a0a10;
+  --r-muted: #525159;
+  --r-subtle: #696870;
+  --r-rule: #0a0a101a;
+  --r-rule-strong: #0a0a1033;
+  --r-accent: #5b21b6;
+  --r-accent-line: #c4b5fd;
+  --r-accent-soft: #6d28d912;
+  --r-private: #b00469;
+  --r-ok: #117c3a;
+  --r-no: #cd1b1e;
+  --r-warn: #9c5e02;
+  --r-info: #235fe5;
+  --r-brand: linear-gradient(115deg, #7447c8, #8443b8 65%, #a83c81);
+
+  --r-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --r-display: var(--r-sans);
+  --r-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --r-radius: 6px;
+
+  /* Bikeshed palette */
+  --text: var(--r-text);
+  --bg: var(--r-bg);
+  --heading-text: var(--r-strong);
+  --hr-text: var(--r-rule-strong);
+  --a-normal-text: var(--r-accent);
+  --a-normal-underline: var(--r-accent-line);
+  --a-visited-text: var(--r-accent);
+  --a-visited-underline: var(--r-accent-line);
+  --a-hover-bg: var(--r-accent-soft);
+  --a-active-text: var(--r-private);
+  --a-active-underline: var(--r-private);
+  --tocnav-normal-text: var(--r-muted);
+  --tocnav-hover-bg: var(--r-sunken);
+  --tocnav-active-text: var(--r-accent);
+  --tocsidebar-text: var(--r-text);
+  --tocsidebar-bg: var(--r-sunken);
+  --tocsidebar-shadow: var(--r-rule);
+  --tocsidebar-heading-text: var(--r-subtle);
+  --toclink-text: var(--r-text);
+  --toclink-underline: transparent;
+  --toclink-visited-text: var(--r-text);
+  --toclink-visited-underline: transparent;
+  --note-border: var(--r-accent);
+  --note-bg: var(--r-accent-soft);
+  --note-text: var(--r-text);
+  --noteheading-text: var(--r-accent);
+  --example-border: var(--r-rule-strong);
+  --example-bg: var(--r-sunken);
+  --exampleheading-text: var(--r-muted);
+  --issue-border: var(--r-no);
+  --issue-bg: color-mix(in oklab, var(--r-no) 8%, transparent);
+  --issueheading-text: var(--r-no);
+  --def-border: var(--r-rule-strong);
+  --def-bg: var(--r-sunken);
+  --defrow-border: var(--r-rule);
+  --datacell-border: var(--r-rule);
+  --blockquote-border: var(--r-rule-strong);
+  --borderedblock-bg: var(--r-sunken);
+  --indexinfo-text: var(--r-subtle);
+  --selflink-text: var(--r-surface);
+  --selflink-bg: var(--r-subtle);
+  --selflink-hover-text: var(--r-surface);
+  --dfnpanel-bg: var(--r-surface);
+  --dfnpanel-text: var(--r-text);
+  --dfnpanel-target-bg: var(--r-accent-soft);
+  --dfnpanel-target-outline: var(--r-accent-line);
+  --ref-hint-bg: var(--r-surface);
+  --ref-hint-text: var(--r-text);
+}
+/* Dark follows the system setting. ?theme=light or ?theme=dark overrides it
+   for testing (see the script at the end of this file). */
+@media (prefers-color-scheme: dark) {
+  :root:root:not([data-theme="light"]) {
+    --r-bg: #0a0a10;
+    --r-surface: #0e0d15;
+    --r-sunken: #14131b;
+    --r-text: #d4d4d9;
+    --r-strong: #fcfbfe;
+    --r-muted: #9a99a0;
+    --r-subtle: #9a99a0;
+    --r-rule: #fcfbfe1c;
+    --r-rule-strong: #fcfbfe38;
+    --r-accent: #c4b5fd;
+    --r-accent-line: #6d28d9;
+    --r-accent-soft: #a78bfa1f;
+    --r-private: #ff9ce4;
+    --r-ok: #3fb950;
+    --r-no: #f87171;
+    --r-warn: #e0a020;
+    --r-info: #60a5fa;
+  }
+}
+:root:root[data-theme="dark"] {
+  color-scheme: dark;
+  --r-bg: #0a0a10;
+  --r-surface: #0e0d15;
+  --r-sunken: #14131b;
+  --r-text: #d4d4d9;
+  --r-strong: #fcfbfe;
+  --r-muted: #9a99a0;
+  --r-subtle: #9a99a0;
+  --r-rule: #fcfbfe1c;
+  --r-rule-strong: #fcfbfe38;
+  --r-accent: #c4b5fd;
+  --r-accent-line: #6d28d9;
+  --r-accent-soft: #a78bfa1f;
+  --r-private: #ff9ce4;
+  --r-ok: #3fb950;
+  --r-no: #f87171;
+  --r-warn: #e0a020;
+  --r-info: #60a5fa;
+}
+:root:root[data-theme="light"] { color-scheme: light; }
+
+/* ---- Page ------------------------------------------------------------ */
+body {
+  font-family: var(--r-sans);
+  font-size: 16px;
+  line-height: 1.62;
+  hyphens: none;
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--r-brand);
+  z-index: 20;
+}
+::selection { background: color-mix(in oklab, var(--r-accent) 28%, transparent); }
+:focus-visible { outline: 2px solid var(--r-accent); outline-offset: 2px; }
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--r-display);
+  color: var(--r-strong);
+  font-weight: 620;
+  line-height: 1.25;
+  text-wrap: balance;
+  scroll-margin-top: 1.5rem;
+}
+h1#title { font-size: 2.15rem; font-weight: 700; margin-block-end: .35rem; }
+h2#profile-and-date {
+  font-size: 1.05rem;
+  font-weight: 400;
+  color: var(--r-muted);
+  border: 0;
+  margin: 0 0 1.5rem;
+  padding: 0;
+}
+h2.heading { font-size: 1.5rem; margin-block: 3.5rem 1rem; padding-block-start: 1.5rem; border-block-start: 1px solid var(--r-rule-strong); }
+h2.no-num.heading, .head + h2, #abstract { border-block-start: 0; }
+h3.heading { font-size: 1.14rem; margin-block: 2.4rem .6rem; }
+h4.heading { font-size: 1rem; margin-block: 1.8rem .4rem; }
+.heading .secno { color: var(--r-muted); font-weight: 400; margin-inline-end: .5em; }
+h2.heading > a.self-link { top: 1.5rem; }
+.head { border-block-end: 1px solid var(--r-rule-strong); padding-block-end: 1rem; }
+.head hr { display: none; }
+.head dl { font-size: .9rem; display: grid; grid-template-columns: max-content 1fr; gap: .15rem 1.25rem; margin-block: 0 1rem; }
+.head dt { grid-column: 1; font-weight: 600; margin: 0; }
+.head dd { grid-column: 2; margin: 0; }
+.head .copyright { font-size: .78rem; color: var(--r-subtle); }
+[data-fill-with="abstract"] p { font-size: 1.04rem; color: var(--r-strong); }
+
+a { text-decoration-thickness: 1px; text-underline-offset: .18em; border-radius: 2px; }
+strong, b, dt { color: var(--r-strong); }
+hr { border: 0; border-block-start: 1px solid var(--r-rule-strong); }
+
+/* ---- Table of contents ---------------------------------------------- */
+#toc { font-size: .86rem; }
+#toc h2 { border: 0; }
+#toc .secno { color: var(--r-subtle); }
+#toc a:hover { color: var(--r-accent); }
+body.toc-sidebar #toc { border-inline-end: 1px solid var(--r-rule); box-shadow: none; }
+#toc-nav > a { border-radius: var(--r-radius); }
+
+/* ---- Code ------------------------------------------------------------ */
+code, pre, kbd, samp { font-family: var(--r-mono); font-variant-ligatures: none; }
+code { font-size: .86em; }
+:not(pre) > code {
+  padding: .08em .32em;
+  border-radius: 4px;
+  background: var(--r-sunken);
+  border: 1px solid var(--r-rule);
+  overflow-wrap: anywhere;
+}
+a > code, dfn > code, code a { background: none; border: 0; padding: 0; }
+pre {
+  font-size: .82rem;
+  line-height: 1.6;
+  padding: .9rem 1.1rem;
+  background: var(--r-sunken);
+  border: 1px solid var(--r-rule);
+  border-radius: var(--r-radius);
+  overflow-x: auto;
+}
+pre.formula {
+  border-inline-start: 2px solid var(--r-accent);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  background: var(--r-accent-soft);
+  color: var(--r-strong);
+}
+dfn { font-style: normal; font-weight: 620; color: var(--r-strong); }
+
+/* ---- Requirements: identifier in a fixed gutter ---------------------- */
+ul:has(> li > p:first-child > strong[id^="req-"]:first-child) { list-style: none; padding-inline-start: 0; }
+li:has(> p:first-child > strong[id^="req-"]:first-child) {
+  position: relative;
+  padding: .6rem 0 .6rem 7.6rem;
+  margin: 0;
+  border-block-start: 1px solid var(--r-rule);
+}
+li:has(> p:first-child > strong[id^="req-"]:first-child):last-child { border-block-end: 1px solid var(--r-rule); }
+li:has(> p:first-child > strong[id^="req-"]:first-child) > p { margin-block: 0 .45rem; }
+li:has(> p:first-child > strong[id^="req-"]:first-child) > :last-child { margin-block-end: 0; }
+strong[id^="req-"] {
+  font-family: var(--r-mono);
+  font-size: .74rem;
+  font-weight: 600;
+  color: var(--r-accent);
+  white-space: nowrap;
+  scroll-margin-top: 2rem;
+}
+li > p:first-child > strong[id^="req-"]:first-child { position: absolute; inset-inline-start: 0; top: .82rem; }
+li:has(> p > strong[id^="req-"]:target) { background: var(--r-accent-soft); box-shadow: -.6rem 0 0 var(--r-accent-soft), .6rem 0 0 var(--r-accent-soft); }
+li:has(> p > strong[id^="req-"]) ol, li:has(> p > strong[id^="req-"]) ul { margin-block: .4rem 0; padding-inline-start: 1.4rem; }
+li li { margin-block: .3em; }
+a[href^="#req-"] { font-family: var(--r-mono); font-size: .84em; white-space: nowrap; }
+
+/* ---- Status banner, notes, rationale --------------------------------- */
+.draft-status {
+  padding: .7rem 1rem;
+  background: color-mix(in oklab, var(--r-warn) 10%, var(--r-surface));
+  border: 1px solid color-mix(in oklab, var(--r-warn) 45%, transparent);
+  border-radius: var(--r-radius);
+}
+.draft-status::before {
+  content: "Draft";
+  display: inline-block;
+  margin-inline-end: .7em;
+  padding: .05em .6em;
+  font-size: .85em;
+  font-weight: 700;
+  color: #fff;
+  background: var(--r-warn);
+  border-radius: 4px;
+}
+.note, .example, .issue {
+  border-inline-start-width: 2px;
+  border-radius: 0 var(--r-radius) var(--r-radius) 0;
+  font-size: .94rem;
+}
+.rationale { color: var(--r-muted); font-size: .92em; }
+.rationale::before, .label { font-weight: 600; color: var(--r-muted); }
+.rationale::before { content: "Rationale: "; }
+.proposed {
+  border: 1px dashed var(--r-rule-strong);
+  border-radius: var(--r-radius);
+  padding: .2rem 1rem;
+}
+.decision {
+  padding: .9rem 1.1rem;
+  background: var(--r-surface);
+  border: 1px solid var(--r-rule-strong);
+  border-radius: var(--r-radius);
+}
+
+/* ---- Tables ---------------------------------------------------------- */
+.table-scroll, .diagram-canvas { max-width: 100%; overflow-x: auto; }
+.table-scroll { margin-block: 1.5rem; }
+:root .table-scroll table, :root table.data {
+  width: 100%;
+  max-width: none;
+  min-width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  border: 0;
+  border-block: 1px solid var(--r-rule-strong);
+  font-size: .9rem;
+  line-height: 1.5;
+}
+.table-scroll caption, figure > figcaption { text-align: start; }
+:root .table-scroll caption {
+  caption-side: top;
+  max-width: none;
+  margin: 0;
+  padding-block-end: .5rem;
+  font-weight: 600;
+  font-size: .95rem;
+  font-style: normal;
+  color: var(--r-strong);
+}
+main { counter-reset: r-table r-figure; }
+.table-scroll caption::before {
+  counter-increment: r-table;
+  content: "Table " counter(r-table) ". ";
+}
+:root .table-scroll th, :root .table-scroll td, :root table.data th, :root table.data td {
+  padding: .5rem .75rem;
+  vertical-align: top;
+  text-align: start;
+  border: 0;
+  border-block-start: 1px solid var(--r-rule);
+}
+:root .table-scroll th:first-child, :root .table-scroll td:first-child { padding-inline-start: 0; }
+:root .table-scroll thead th, :root table.data thead th {
+  font-weight: 600;
+  color: var(--r-strong);
+  background: none;
+  border-block-start: 0;
+  border-block-end: 1px solid var(--r-rule-strong);
+  vertical-align: bottom;
+}
+.table-scroll tbody th, .table-scroll td:first-child { color: var(--r-strong); font-weight: 560; }
+:root .table-scroll tbody tr:first-child > * { border-block-start: 0; }
+.table-scroll tbody tr:hover { background: var(--r-accent-soft); }
+.table-scroll code { overflow-wrap: anywhere; }
+.table-scroll .format-comparison { min-width: 48rem; }
+.format-comparison th[scope="row"] { width: 16%; }
+.format-comparison .format-role { display: block; margin-block-end: .4em; }
+.format-comparison .tradeoff { display: block; margin-block-start: .4em; }
+.num, td.num, th.num { text-align: end; font-variant-numeric: tabular-nums; font-family: var(--r-mono); font-size: .92em; }
+
+/* Verdict matrix: <td class="yes|no|cond|na">optional qualifier</td> */
+table.matrix td:not(:first-child), table.matrix thead th:not(:first-child) { text-align: center; }
+td.yes::before, td.no::before, td.cond::before, td.na::before {
+  font-size: 1rem;
+  line-height: 1.3;
+  font-family: var(--r-mono);
+  font-weight: 700;
+  display: block;
+}
+td.yes::before { content: "\2713"; color: var(--r-ok); }
+td.no::before { content: "\2715"; color: var(--r-no); }
+td.cond::before { content: "\25D0"; color: var(--r-warn); }
+td.na::before { content: "\2014"; color: var(--r-subtle); }
+td.yes, td.no, td.cond, td.na { font-size: .82rem; color: var(--r-muted); }
+
+/* Inline state chips: <span class="chip ok|no|warn|ext|sig|priv|opt">text</span> */
+.chip {
+  display: inline-block;
+  font-family: var(--r-mono);
+  font-size: .72rem;
+  font-weight: 600;
+  line-height: 1.5;
+  padding: 0 .5em;
+  border: 1px solid color-mix(in oklab, currentColor 45%, transparent);
+  border-radius: 4px;
+  color: var(--r-muted);
+  white-space: nowrap;
+}
+.chip.ok { color: var(--r-ok); }
+.chip.no { color: var(--r-no); }
+.chip.warn { color: var(--r-warn); }
+.chip.ext { color: var(--r-warn); }
+.chip.sig { color: var(--r-accent); }
+.chip.priv { color: var(--r-private); }
+.chip.opt { border-style: dashed; }
+
+/* ---- Figures --------------------------------------------------------- */
+figure { margin: 2rem 0; }
+figure.diagram, figure.wire, figure.stages {
+  border: 1px solid var(--r-rule-strong);
+  border-radius: var(--r-radius);
+  background: var(--r-surface);
+  overflow: hidden;
+}
+figure > figcaption {
+  font-size: .86rem;
+  line-height: 1.5;
+  color: var(--r-muted);
+  padding: .65rem 1rem;
+  border-block-start: 1px solid var(--r-rule);
+  background: var(--r-sunken);
+  font-style: normal;
+}
+figure > figcaption::before {
+  counter-increment: r-figure;
+  content: "Figure " counter(r-figure) ". ";
+  font-weight: 600;
+  color: var(--r-strong);
+}
+figure.diagram {
+  --diagram-bg: var(--r-surface);
+  --diagram-fg: var(--r-strong);
+  --diagram-line: var(--r-subtle);
+  --diagram-accent: var(--r-accent);
+  --diagram-muted: var(--r-muted);
+  --diagram-surface: var(--r-sunken);
+  --diagram-border: var(--r-rule-strong);
+  /* Semantic node classes, assigned in .mmd sources as `node:::ok`. */
+  --d-ok: color-mix(in oklab, var(--r-ok) 13%, var(--r-surface));
+  --d-ok-line: var(--r-ok);
+  --d-no: color-mix(in oklab, var(--r-no) 12%, var(--r-surface));
+  --d-no-line: var(--r-no);
+  --d-sig: color-mix(in oklab, var(--r-accent) 14%, var(--r-surface));
+  --d-sig-line: var(--r-accent);
+  --d-priv: color-mix(in oklab, var(--r-private) 11%, var(--r-surface));
+  --d-priv-line: var(--r-private);
+  --d-ext: color-mix(in oklab, var(--r-warn) 13%, var(--r-surface));
+  --d-ext-line: var(--r-warn);
+  --d-opt: var(--r-surface);
+  --d-opt-line: var(--r-subtle);
+  --d-id: var(--r-strong);
+  text-align: center;
+}
+.diagram-canvas { padding: 1.25rem 1rem; }
+figure.diagram svg { background: transparent; max-width: 100%; height: auto; }
+figure.diagram svg text { font-family: var(--r-sans); }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem .6rem; justify-content: center; padding: 0 1rem .9rem; margin: 0; list-style: none; }
+.legend li { margin: 0; }
+
+/* Byte and field layouts:
+   <figure class="wire"><div class="wire-row">
+     <span class="wire-field" style="--w:2" data-off="0"><b>family</b><i>uint16</i></span> …
+   </div><figcaption>…</figcaption></figure>
+   --w is the field's width in bytes (or any consistent unit). */
+.wire-row { display: flex; margin: 1.6rem 1rem 1.1rem; border: 1px solid var(--r-rule-strong); border-radius: 4px; }
+.wire-row + .wire-row { margin-block-start: 2rem; }
+.wire-field {
+  position: relative;
+  flex: var(--w, 1) 1 0;
+  min-width: 3.2rem;
+  padding: .5rem .4rem;
+  text-align: center;
+  border-inline-start: 1px solid var(--r-rule-strong);
+  background: var(--r-sunken);
+  overflow-wrap: anywhere;
+}
+.wire-field:first-child { border-inline-start: 0; }
+.wire-field > b { display: block; font-family: var(--r-mono); font-size: .76rem; font-weight: 600; color: var(--r-strong); }
+.wire-field > i { display: block; font-family: var(--r-mono); font-size: .68rem; font-style: normal; color: var(--r-subtle); }
+.wire-field[data-off]::before {
+  content: attr(data-off);
+  position: absolute;
+  inset: -1.15rem auto auto 0;
+  font-family: var(--r-mono);
+  font-size: .64rem;
+  color: var(--r-subtle);
+}
+.wire-field.key { background: var(--r-accent-soft); }
+.wire-field.fixed { background: repeating-linear-gradient(135deg, var(--r-sunken) 0 6px, var(--r-surface) 6px 12px); }
+.wire-label { margin: 1.1rem 1rem -.2rem; font-size: .85rem; font-weight: 600; color: var(--r-muted); }
+
+/* Ordered stages:
+   <figure class="stages"><ol><li><b>Canonicalize</b><span>PUB-7</span></li> …</ol><figcaption>…</figcaption></figure>
+   Mark a stage that can end the run with class="gate". */
+figure.stages ol {
+  counter-reset: r-stage;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.2rem, 1fr));
+  gap: .5rem;
+  margin: 0;
+  padding: 1.1rem 1rem;
+}
+figure.stages li {
+  counter-increment: r-stage;
+  margin: 0;
+  padding: .55rem .7rem .6rem;
+  border: 1px solid var(--r-rule-strong);
+  border-block-start: 2px solid var(--r-accent);
+  border-radius: 0 0 4px 4px;
+  background: var(--r-sunken);
+  font-size: .82rem;
+  line-height: 1.4;
+}
+figure.stages li::before {
+  content: counter(r-stage, decimal-leading-zero);
+  display: block;
+  font-family: var(--r-mono);
+  font-size: .68rem;
+  font-weight: 600;
+  color: var(--r-accent);
+}
+figure.stages li > b { display: block; }
+figure.stages li > span { display: block; color: var(--r-muted); font-size: .76rem; }
+figure.stages li.gate { border-block-start-color: var(--r-no); }
+figure.stages li.gate::before { color: var(--r-no); }
+figure.stages li.opt { border-style: dashed; border-block-start-style: solid; border-block-start-color: var(--r-subtle); }
+figure.stages li.opt::before { color: var(--r-subtle); }
+
+/* ---- Small screens and print ----------------------------------------- */
+@media (max-width: 50rem) {
+  figure.diagram svg { max-width: none; }
+  .table-scroll table { min-width: 32rem; }
+  li:has(> p:first-child > strong[id^="req-"]:first-child) { padding-inline-start: 0; }
+  li > p:first-child > strong[id^="req-"]:first-child { position: static; display: block; margin-block-end: .15rem; }
+}
+@media print {
+  body::before { display: none; }
+  figure, .table-scroll, li:has(> p > strong[id^="req-"]) { break-inside: avoid; }
+  .table-scroll tbody tr:hover { background: none; }
+}
+</style>
+<script>
+  // Testing aid: ?theme=light or ?theme=dark overrides the system setting.
+  (function () {
+    var t = new URLSearchParams(location.search).get('theme');
+    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  })();
+</script>

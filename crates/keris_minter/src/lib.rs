@@ -1,7 +1,7 @@
 //! Minting of Elide Cloud tokens.
 //!
 //! This crate is the client side of the
-//! [token specification](https://github.com/elide-dev/keris/blob/main/spec/token-spec.md):
+//! [token specification](https://elide-dev.github.io/keris/):
 //! it builds claims and asks a key to sign them. It never depends on `keris_verifier`.
 //!
 //! Minting is not implemented yet.

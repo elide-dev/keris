@@ -1,0 +1,7 @@
+%% Offline root keys, whose public halves ship in the binary, sign the key set; the key set holds the token signing key and the epy encryption key; it is delivered over HTTPS, and optionally cross-checked against a DNS CERT record.
+flowchart TD
+  RK[Root keys, kept offline]:::sig -->|sign| KS[Signed key set, expires within 7 days]:::ok
+  KS -->|holds| SK[Token signing key]
+  KS -->|holds| EK[epy encryption key]
+  HT[HTTPS, required]:::ext -->|delivers| KS
+  DN[DNS CERT record]:::opt -->|cross-checks| KS

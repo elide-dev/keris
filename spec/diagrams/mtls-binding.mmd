@@ -1,0 +1,5 @@
+%% The token names the hash of the TLS client certificate, the certificate is the public half of the hardware P-256 key that signs the handshake, and for an enrolled device that key must equal the pinned device key held by the server.
+flowchart TD
+  TK[Token, reusable until it expires]:::sig -->|names the hash of| CT[Self-signed TLS client certificate]
+  CT -->|is the public half of| HK[Hardware P-256 key]:::priv
+  HK -->|must equal| PK[Pinned device key]:::ok

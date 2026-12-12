@@ -1,7 +1,7 @@
 //! Verification of Elide Cloud tokens.
 //!
 //! This crate is the server side of the
-//! [token specification](https://github.com/elide-dev/keris/blob/main/spec/token-spec.md).
+//! [token specification](https://elide-dev.github.io/keris/).
 //! It never signs and never depends on `keris_minter`, so a gateway can link it without
 //! carrying any minting code.
 //!

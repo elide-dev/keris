@@ -1,0 +1,57 @@
+{
+  "APPLE-SECURE-ENCLAVE": {
+    "title": "Protecting keys with the Secure Enclave",
+    "href": "https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave",
+    "publisher": "Apple"
+  },
+  "FIPS204": {
+    "title": "FIPS 204: Module-Lattice-Based Digital Signature Standard",
+    "href": "https://csrc.nist.gov/pubs/fips/204/final",
+    "publisher": "NIST"
+  },
+  "IANA-JOSE": {
+    "title": "JSON Object Signing and Encryption (JOSE) registries",
+    "href": "https://www.iana.org/assignments/jose/jose.xhtml",
+    "publisher": "IANA"
+  },
+  "IANA-JWT": {
+    "title": "JSON Web Token (JWT) registries",
+    "href": "https://www.iana.org/assignments/jwt/jwt.xhtml",
+    "publisher": "IANA"
+  },
+  "JOSE-COMPOSITE-SIGS": {
+    "title": "draft-prabel-jose-pq-composite-sigs: PQ/T Hybrid Composite Signatures for JOSE and COSE",
+    "href": "https://datatracker.ietf.org/doc/draft-prabel-jose-pq-composite-sigs/",
+    "publisher": "IETF"
+  },
+  "JOSE-HPKE": {
+    "title": "draft-ietf-jose-hpke-encrypt-22: Use of Hybrid Public Key Encryption (HPKE) with JSON Web Encryption (JWE)",
+    "href": "https://datatracker.ietf.org/doc/draft-ietf-jose-hpke-encrypt/",
+    "publisher": "IETF"
+  },
+  "RFC9864": {
+    "title": "RFC 9864: Fully-Specified Algorithms for JOSE and COSE",
+    "href": "https://www.rfc-editor.org/rfc/rfc9864.html",
+    "publisher": "IETF"
+  },
+  "RFC9964": {
+    "title": "RFC 9964: ML-DSA for JOSE and COSE",
+    "href": "https://datatracker.ietf.org/doc/rfc9964/",
+    "publisher": "IETF"
+  },
+  "SSH-COMPOSITE-SIGS": {
+    "title": "draft-ietf-sshm-composite-sigs: Post-Quantum Composite Signatures in SSH",
+    "href": "https://datatracker.ietf.org/doc/draft-ietf-sshm-composite-sigs/",
+    "publisher": "IETF"
+  },
+  "SSHSIG": {
+    "title": "PROTOCOL.sshsig: the OpenSSH signature format",
+    "href": "https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL.sshsig?annotate=HEAD",
+    "publisher": "OpenSSH"
+  },
+  "TPM-185": {
+    "title": "TPM 2.0 library specification version 1.85: post-quantum announcement",
+    "href": "https://trustedcomputinggroup.org/?p=123344",
+    "publisher": "Trusted Computing Group"
+  }
+}

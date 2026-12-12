@@ -17,12 +17,19 @@ min_version = "2026.11.1"
 node = "26.15.0"
 "github:cloudflare/workerd" = "1.20261209.1"
 "aqua:bytecodealliance/wasmtime" = "48.0.11"
+# The specification toolchain. Elide runs the TypeScript tooling under spec/ and serves local
+# previews. Bikeshed is a CPython program, so uv provides Python and runs it from spec/uv.lock.
+"github:elide-dev/elide" = "1.7.0-rc.1"
+uv = "0.13.14"
 
 [env]
 # The one nightly pin. Miri and libFuzzer need unstable compiler features.
 KERIS_NIGHTLY = "nightly-2026-12-09"
 # The oldest Rust the crates promise to build on; keep equal to `rust-version` in Cargo.toml.
 KERIS_MSRV = "1.91.0"
+# The Python that uv provides for Bikeshed.
+UV_PYTHON = "3.14"
+ELIDE_LOG = "warn"
 
 [settings]
 lockfile = true
@@ -144,6 +151,65 @@ run = ["actionlint", "zizmor --offline ."]
 description = "Spell-check the repository"
 run = "typos"
 
+# The specification is a Bikeshed document in spec/. Its tasks run there, and write build/spec.
+
+[tasks."spec:install"]
+description = "Install the npm packages the diagram renderer uses (via Elide)"
+dir = "{{config_root}}/spec"
+run = "elide install --ecosystems=npm"
+sources = ["spec/package.json", "spec/aube-lock.yaml"]
+outputs = ["spec/node_modules/.modules.yaml"]
+
+[tasks."spec:diagrams"]
+description = "Render spec/diagrams/*.mmd to SVG"
+depends = ["spec:install"]
+dir = "{{config_root}}/spec"
+run = "elide run diagrams.ts"
+sources = ["spec/diagrams/*.mmd", "spec/diagrams.ts", "spec/aube-lock.yaml"]
+outputs = { auto = true }
+
+[tasks."spec:build"]
+description = "Build the specification and its test vectors into build/spec"
+depends = ["spec:diagrams"]
+dir = "{{config_root}}/spec"
+run = [
+  "mkdir -p ../build/spec/vectors",
+  "uv run --locked bikeshed --die-on=warning spec index.bs ../build/spec/index.html",
+  # The specification links to the vectors, so they are published beside it.
+  "cp ../vectors/elide-cloud-token-vectors.json ../build/spec/vectors/",
+]
+
+[tasks."spec:check"]
+description = "Strict specification build: fail on any Bikeshed warning or lint, write nothing"
+depends = ["spec:diagrams"]
+dir = "{{config_root}}/spec"
+run = "uv run --locked bikeshed --die-on=everything --dry-run spec index.bs"
+
+[tasks."spec:watch"]
+description = "Rebuild build/spec/index.html whenever the specification source changes"
+depends = ["spec:diagrams"]
+dir = "{{config_root}}/spec"
+run = [
+  "mkdir -p ../build/spec",
+  "uv run --locked bikeshed watch index.bs ../build/spec/index.html",
+]
+
+[tasks."spec:serve"]
+description = "Serve build/spec at http://localhost:8080"
+run = [
+  "mkdir -p build/spec",
+  "elide serve build/spec --port 8080 --no-tui",
+]
+
+[tasks."spec:dev"]
+description = "Watch and serve the specification together"
+depends = ["spec:watch", "spec:serve"]
+
+[tasks."spec:update"]
+description = "Refresh Bikeshed's cross-reference and bibliography data"
+dir = "{{config_root}}/spec"
+run = "uv run --locked bikeshed update"
+
 [tasks.check]
 description = "Everything a pull request must pass that runs on stable"
-depends = ["fmt:check", "lint", "test", "test:doc", "doc", "deny", "typos", "lint:workflows", "wasm:build", "wasm:test"]
+depends = ["fmt:check", "lint", "test", "test:doc", "doc", "deny", "typos", "lint:workflows", "wasm:build", "wasm:test", "spec:check"]

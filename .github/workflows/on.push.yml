@@ -20,3 +20,13 @@ jobs:
       # The nightly run fuzzes each target for ten minutes; a push gets two.
       fuzz-seconds: ${{ github.event_name == 'schedule' && 600 || 120 }}
       full-bench: true
+  pages:
+    name: Pages
+    needs: verify
+    # The nightly run only verifies; pushes and manual runs publish the specification.
+    if: github.event_name != 'schedule'
+    uses: ./.github/workflows/deploy.pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

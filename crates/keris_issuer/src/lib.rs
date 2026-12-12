@@ -1,7 +1,7 @@
 //! Server-side issuance for Elide Cloud.
 //!
 //! This crate carries out the steps of the
-//! [token specification](https://github.com/elide-dev/keris/blob/main/spec/token-spec.md)
+//! [token specification](https://elide-dev.github.io/keris/)
 //! that end with the server granting something: accepting an enrollment statement and pinning
 //! its keys (section 4), and exchanging a sudo token for an issuer-signed access token
 //! (section 13). It builds on `keris_verifier`, because every issuance starts by verifying

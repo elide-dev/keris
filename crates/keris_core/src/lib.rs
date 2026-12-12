@@ -2,7 +2,7 @@
 //!
 //! This crate holds what the minter and the verifier must agree on byte for byte: the token
 //! types, the compact JWS framing and the size limits of the
-//! [token specification](https://github.com/elide-dev/keris/blob/main/spec/token-spec.md).
+//! [token specification](https://elide-dev.github.io/keris/).
 //! It performs no I/O and contains no signing or verification code.
 
 mod framing;

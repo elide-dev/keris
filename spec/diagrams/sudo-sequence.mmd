@@ -1,0 +1,12 @@
+%% The client signs a sudo token after a user-presence prompt, exchanges it at the issuer for a 60-second access token, signs the privileged request with the device key, and sends both to the admin API, which answers once and treats the token as spent.
+sequenceDiagram
+  participant H as Hardware
+  participant C as Client
+  participant I as Issuer
+  participant R as Admin API
+  C->>H: 1. Sign sudo token, with prompt
+  C->>I: 2. Exchange sudo token
+  I->>C: 3. Access token, 60 seconds
+  C->>H: 4. Sign the request
+  C->>R: 5. Access token and signed request
+  R->>C: 6. Result, token is spent

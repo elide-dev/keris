@@ -4,8 +4,8 @@ Developer authentication for Elide Cloud: tokens signed with a developer's SSH k
 
 ## Contents
 
-- [`spec/token-spec.md`](spec/token-spec.md): the Elide Cloud token specification, version 1.
-- [`spec/diagrams/`](spec/diagrams): the diagrams the specification embeds.
+- [`spec/index.bs`](spec/index.bs): the Elide Cloud token specification, version 1, as a [Bikeshed](https://speced.github.io/bikeshed/) document. It is published at <https://elide-dev.github.io/keris/>.
+- [`spec/diagrams/`](spec/diagrams): the Mermaid sources of the diagrams the specification embeds.
 - [`vectors/elide-cloud-token-vectors.json`](vectors/elide-cloud-token-vectors.json): test vectors for the Core and Extended levels.
 - [`vectors/gen_vectors.py`](vectors/gen_vectors.py): the script that generates and self-verifies the vectors.
 - [`crates/`](crates): the Rust implementation.
@@ -47,6 +47,20 @@ mise run bench        # Criterion benchmarks
 - The WASM tests run in Node through `wasm-bindgen-test`, and in workerd, the Cloudflare Workers runtime, through `tools/workerd-test-runner.mjs`. They include WebCrypto tests, one of which signs and verifies with ML-DSA-87; on Workers that needs the `webcrypto_modern_algorithms` compatibility flag. In a test module, `use wasm_bindgen_test::wasm_bindgen_test as test;` under the JS-host `cfg` makes every `#[test]` run there too.
 - Miri cannot run a WASM test harness, so it runs on a 32-bit target for WASM's pointer width.
 - Miri covers the pure-Rust crates. It cannot run C or assembly, so cryptographic backends are tested natively.
+
+## Specification
+
+The specification is built by Bikeshed, which uv runs from the locked environment in `spec/uv.lock`. Elide renders the diagrams and serves the local preview.
+
+```
+mise run spec:check   # strict build: any Bikeshed warning or lint fails, nothing is written
+mise run spec:build   # render the diagrams, then build build/spec/index.html
+mise run spec:dev     # rebuild on change and preview at http://localhost:8080
+```
+
+- Every pull request builds the specification and uploads the site as the `spec` artifact.
+- A push to `main` publishes it to GitHub Pages once verification passes. The `Deploy Pages` workflow does the publishing; it can also be run by hand, or called from another workflow.
+- The theme in `spec/theme.include` is shared with the [Rote specification](https://elide-dev.github.io/rote/).
 
 ## Test vectors
 

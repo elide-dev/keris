@@ -1,0 +1,40 @@
+name: Check Spec
+on:
+  workflow_call:
+    inputs:
+      artifact-name:
+        description: Name of the uploaded site artifact; a Pages deployment needs `github-pages`
+        type: string
+        default: spec
+permissions:
+  contents: read
+jobs:
+  spec:
+    name: Specification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install mise and pinned tools
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.11.1"
+          install_args: github:elide-dev/elide uv
+          cache: true
+      - name: Check the specification
+        run: mise run spec:check
+      - name: Build the specification
+        run: mise run spec:build
+      # The built site: a preview on pull requests, and what `deploy.pages.yml` publishes.
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: build/spec
