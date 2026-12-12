@@ -726,8 +726,8 @@ A token bound to a TLS client certificate is accepted only on a connection authe
 - Post-handshake client authentication MUST NOT be used.
 - A bound token MUST carry `cnf` with `x5t#S256`, the base64url SHA-256 hash of the DER-encoded certificate.
 - The server MUST compare that hash with the certificate on the connection, and MUST reject the token when they differ or when no certificate was presented.
-- Any token of this specification MAY be bound: SSH, device, sudo and access tokens.
-- A token MUST NOT carry both `jkt` and `x5t#S256`. A token is bound one way.
+- SSH, device and sudo tokens MAY be bound. An access token is already bound to the device key by `cnf.kid` ([[#token-exchange-access-token]]) and MUST NOT carry `x5t#S256`.
+- `cnf` MUST hold exactly one member: `jkt` (DPoP), `x5t#S256` (mTLS) or, in an access token and an `epy` header only, `kid`. A token is bound one way.
 - A bound SSH token counts as tier 2. It is sent with the `Bearer` scheme.
 - A bound device token MAY be reused until it expires.
 
@@ -804,7 +804,7 @@ BASE64URL(header) . BASE64URL(HPKE encapsulated key) . (empty) . BASE64URL(ciphe
   "psk_id": "ZGV2LXBzay0wMQ",
   "sub": "github:171284",
   "jti": "a8a8a9cc2cfc627e4e8f7ec94670e971",
-  "cnf": { "jkt": "dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg" }
+  "cnf": { "kid": "dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg" }
 }
 ```
 
@@ -821,7 +821,7 @@ BASE64URL(header) . BASE64URL(HPKE encapsulated key) . (empty) . BASE64URL(ciphe
     <tr><td><code>psk_id</code></td><td>MUST</td><td>The device secret's identifier; selects HPKE PSK mode</td></tr>
     <tr><td><code>sub</code></td><td>MUST</td><td>Equal to the outer token's <code>sub</code></td></tr>
     <tr><td><code>jti</code></td><td>MUST</td><td>Equal to the outer token's <code>jti</code></td></tr>
-    <tr><td><code>cnf.jkt</code></td><td>MUST</td><td>Equal to the outer token's <code>kid</code></td></tr>
+    <tr><td><code>cnf.kid</code></td><td>MUST</td><td>Equal to the outer token's <code>kid</code></td></tr>
   </tbody>
 </table>
 </div>
@@ -832,6 +832,8 @@ BASE64URL(header) . BASE64URL(HPKE encapsulated key) . (empty) . BASE64URL(ciphe
 - `psk_id` MUST be a random identifier. It MUST NOT be derived from the device secret.
 - `psk_id` MUST be unpadded base64url, at most 128 characters, of a non-empty octet string.
   <span class="rationale">[[!JOSE-HPKE]] registers `psk_id` as a base64url-encoded key identifier.</span>
+- `cnf` MUST hold exactly one member, `kid` ([[!RFC7800]] section 3.4), whose value is the `dk:` key ID of the device key. `cnf.jkt` MUST NOT be used.
+  <span class="rationale">`jkt` is a JWK thumbprint ([[!RFC9449]]), and a `dk:` key ID is not one. [[!RFC7800]] registers `kid` for a proof-of-possession key named by an identifier the recipient can resolve, which a pinned device key is.</span>
 
 ## Plaintext ## {#encrypted-payload-plaintext}
 
@@ -850,7 +852,7 @@ The field names above are examples; the private claim set is defined per service
 
 ## Binding and handling ## {#encrypted-payload-binding-and-handling}
 
-- The decrypting service MUST reject the payload unless `sub`, `jti` and `cnf.jkt` match the outer token.
+- The decrypting service MUST reject the payload unless `sub`, `jti` and `cnf.kid` match the outer token.
   <span class="rationale">without this, a captured `epy` could be embedded in another validly signed token.</span>
 - The `psk_id` MUST belong to the same enrollment as the outer token's `kid`.
 - An `epy` value MUST NOT be accepted outside a verified outer token.
@@ -860,6 +862,8 @@ The field names above are examples; the private claim set is defined per service
 
 - A server that implements this profile MUST return a <dfn export>device secret</dfn> and its `psk_id` in the enrollment response.
 - The device secret MUST be 32 bytes from the server's CSPRNG and MUST be unique per enrollment.
+- The enrollment response MUST carry the device secret as the string member `psk`, its 32 bytes encoded as unpadded base64url (43 characters), and its identifier as the string member `psk_id`, in the form [[#encrypted-payload-protected-header]] requires. The two members MUST appear together or not at all.
+- A client MUST reject a response that carries only one of them, a `psk` that does not decode to exactly 32 bytes of canonical unpadded base64url, or a duplicate member.
 - The client MUST seal it with the Secure Enclave or TPM. The [=pin store=] MUST envelope-encrypt it under a KMS or HSM key.
 - Only the decrypting service MAY read device secrets. [=Gateways=] MUST NOT have access.
 - The enrollment exchange MUST then run over TLS 1.3 with a hybrid post-quantum key exchange, and its response MUST be sent with `Cache-Control: no-store`.
@@ -897,7 +901,7 @@ The field names above are examples; the private claim set is defined per service
 1. The outer token MUST already have passed every check in [[#device-token]].
 2. `typ` and `alg` MUST match this section exactly.
 3. `psk_id` MUST belong to the same enrollment as the outer `kid`.
-4. `sub`, `jti` and `cnf.jkt` MUST match the outer token.
+4. `sub`, `jti` and `cnf.kid` MUST match the outer token.
 5. Decrypt with HPKE-1 in PSK mode. Any failure MUST reject the whole request.
 6. Parse the plaintext as JSON, ignoring trailing whitespace. Reject if it contains a reserved claim.
 
@@ -970,7 +974,7 @@ The exchange follows OAuth 2.0 Token Exchange ([[!RFC8693]]).
   "exp": 1797019805,
   "jti": "e91b5d7733a94c0c9a2f6b8e14d0c7aa",
   "scope": "admin:cache.purge",
-  "cnf": { "jkt": "dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg" }
+  "cnf": { "kid": "dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg" }
 }
 ```
 
@@ -978,9 +982,9 @@ The exchange follows OAuth 2.0 Token Exchange ([[!RFC8693]]).
   <span class="rationale">a composite signature here removes the last place a single algorithm was trusted, for 96 extra bytes.</span>
 - `exp` MUST be no more than 60 seconds after `iat`.
 - It MUST be single use (see below).
-- `cnf.jkt` MUST be the `kid` of the device key from the same enrollment as the sudo key.
-  <span class="rationale">binding to the device key, not the sudo key, lets the client sign the request without a second prompt.</span>
-- `client_id` MUST be present, as [[!RFC9068]] requires. Its value MUST be the `dk:` key ID of the device key of the enrollment the token was issued to, so it equals `cnf.jkt`.
+- `cnf` MUST hold exactly one member, `kid` ([[!RFC7800]] section 3.4): the `dk:` key ID of the device key from the same enrollment as the sudo key. `cnf.jkt` MUST NOT be used.
+  <span class="rationale">binding to the device key, not the sudo key, lets the client sign the request without a second prompt. The binding names a pinned key by its ID, which is what [[!RFC7800]] registers `kid` for; `jkt` keeps its single [[!RFC9449]] meaning, a JWK thumbprint.</span>
+- `client_id` MUST be present, as [[!RFC9068]] requires. Its value MUST be the `dk:` key ID of the device key of the enrollment the token was issued to, so it equals `cnf.kid`.
   <span class="rationale">each enrollment is the OAuth client. The device key ID names it stably, and the issuer needs no separate client registry.</span>
 - It SHOULD carry `preferred_username`, taken from the [=pin store=], as a display label.
 - The issuer MUST publish its signing keys as described in [[#server-key-publication]].
@@ -989,11 +993,11 @@ The exchange follows OAuth 2.0 Token Exchange ([[!RFC8693]]).
 
 - An access token authorizes exactly one request. The resource server MUST record its `jti` until `exp` and MUST reject a second use.
   <span class="rationale">a privileged token that works once cannot be replayed or quietly reused. The cost is one exchange, and one user-presence approval, per privileged operation.</span>
-- The request MUST carry an HTTP message signature ([[!RFC9421]]) made with the device key named in `cnf.jkt`.
+- The request MUST carry an HTTP message signature ([[!RFC9421]]) made with the device key named in `cnf.kid`.
 - The covered components MUST include `@method`, `@target-uri` and `authorization`, and MUST include `content-digest` when the request has a body.
 - A request with a body MUST carry `Content-Digest` using `sha-512` ([[!RFC9530]]).
 - The signature parameters MUST include `created`, `keyid` and `tag`.
-  - `keyid` MUST equal the access token's `cnf.jkt`.
+  - `keyid` MUST equal the access token's `cnf.kid`.
   - `tag` MUST be `vnd.elide.cloud`.
   - `created` MUST be within 60 seconds of the server's clock.
 - The `alg` parameter MUST be omitted. The algorithm is the one pinned for the key.
@@ -1008,9 +1012,9 @@ The exchange follows OAuth 2.0 Token Exchange ([[!RFC8693]]).
 1. `typ` MUST be `at+jwt` and `alg` MUST be `ES384+ML-DSA-87`.
 2. Verify both signature parts against the issuer keys for `kid`, taken from a verified key set ([[#server-key-publication]]).
 3. `iss`, `aud`, `iat` and `exp` MUST be valid, with at most 60 seconds of clock skew.
-4. `client_id` MUST be a `dk:` key ID equal to `cnf.jkt`.
+4. `cnf` MUST be exactly `kid`, a `dk:` key ID, and `client_id` MUST equal `cnf.kid`.
 5. `jti` MUST be unused. Record it until `exp`.
-6. Verify the HTTP message signature: `keyid` equals `cnf.jkt`, the key is pinned and not revoked, the covered components and `created` are valid, and both signature parts verify.
+6. Verify the HTTP message signature: `keyid` equals `cnf.kid`, the key is pinned and not revoked, the covered components and `created` are valid, and both signature parts verify.
 7. If the request has a body, recompute `Content-Digest` and compare.
 8. The requested operation MUST be covered by `scope`.
 
@@ -1220,7 +1224,19 @@ Cache-Control: no-store
 }
 ```
 
-A server that implements the `epy` profile adds `psk_id` and `psk` to this response.
+A server that implements the `epy` profile adds `psk_id` and `psk`, the device secret in unpadded base64url ([[#encrypted-payload-device-secret]]). These values are the ones in the vector file's `epy` vector:
+
+```json
+{
+  "sub": "github:171284",
+  "preferred_username": "sgammon",
+  "dk": "dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg",
+  "sk": "sk:melX--GU1RhCBKqF7mIhFLBBI10YOzZvHWur4NmD_No",
+  "expires_at": 1804795740,
+  "psk_id": "n9n6igTrfFuGn2lDUiHL0Q",
+  "psk": "SQwRrHi5zqgw-zkKcNBqiingnpuix_JMdCsXk2ea7Tw"
+}
+```
 
 ## Core: tier 3, device token ## {#http-examples-core-tier-3-device-token}
 

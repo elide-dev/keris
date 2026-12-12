@@ -284,12 +284,14 @@ pub(crate) fn opt_confirmation(object: &Object) -> Result<Option<Confirmation>, 
   object.opt_object("cnf")?.map(Confirmation::from_object).transpose()
 }
 
-/// A `cnf` of exactly `{"jkt": "dk:..."}`, as access tokens and `epy` headers carry it.
+/// A `cnf` of exactly `{"kid": "dk:..."}` (RFC 7800 section 3.4), as access tokens and `epy`
+/// headers carry it. Any other member, `jkt` included, is rejected: `jkt` is only ever a JWK
+/// thumbprint (RFC 9449), and a `dk:` key ID is not one.
 pub(crate) fn device_kid_confirmation(object: &Object) -> Result<CompositeKeyId, ClaimsError> {
-  if object.names().any(|name| name != "jkt") {
+  if object.names().any(|name| name != "kid") {
     return Err(ClaimsError::Invalid);
   }
-  let kid: CompositeKeyId = object.str("jkt")?.parse().map_err(|_| ClaimsError::Invalid)?;
+  let kid: CompositeKeyId = object.str("kid")?.parse().map_err(|_| ClaimsError::Invalid)?;
   if kid.role() != KeyRole::Device {
     return Err(ClaimsError::Invalid);
   }
@@ -404,6 +406,7 @@ mod tests {
       r#"{"kid":"x"}"#,
       r#"{"jkt":"s4EHiPy3sorcUBc8KQqDLgKEGjNWWcaHNguntrRUBq"}"#,
       r#"{"jkt":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg"}"#,
+      r#"{"kid":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg"}"#,
       r#"{"jkt":1}"#,
     ] {
       assert_eq!(parse(bad), Err(ClaimsError::Invalid), "{bad}");

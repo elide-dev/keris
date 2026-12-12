@@ -35,7 +35,7 @@ pub enum EpyOpenError {
   #[error("encrypted payload is malformed")]
   Malformed,
   /// The header does not match the outer token or the keys the caller looked up: `sub`, `jti`
-  /// or `cnf.jkt` differ from the outer token, the device secret belongs to another enrollment,
+  /// or `cnf.kid` differ from the outer token, the device secret belongs to another enrollment,
   /// or the server key is not the one `kid` names (steps 3 and 4).
   #[error("encrypted payload is bound to another token or key")]
   Binding,

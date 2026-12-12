@@ -72,7 +72,7 @@ impl DeviceTokenBuilder {
 
   /// Seals private claims into `epy` and builds the unsigned token, in one step.
   ///
-  /// The `epy` header's `sub`, `jti` and `cnf.jkt` are this token's `sub`, `jti` and `kid`, so
+  /// The `epy` header's `sub`, `jti` and `cnf.kid` are this token's `sub`, `jti` and `kid`, so
   /// they cannot disagree. `ikm` must be fresh CSPRNG output; see [`crate::EphemeralKeyMaterial`].
   /// Any `epy` set earlier is replaced.
   ///

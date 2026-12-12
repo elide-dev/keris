@@ -2,6 +2,7 @@
 
 use core::fmt;
 
+use base64ct::{Base64UrlUnpadded, Encoding};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// The length of a device secret, in bytes.
@@ -31,6 +32,16 @@ impl DeviceSecret {
   pub fn from_slice(bytes: &[u8]) -> Result<Self, DeviceSecretLengthError> {
     let array: [u8; DEVICE_SECRET_LEN] = bytes.try_into().map_err(|_| DeviceSecretLengthError)?;
     Ok(Self(array))
+  }
+
+  /// Decodes the secret from canonical unpadded base64url straight into its own storage, so no
+  /// intermediate copy of the bytes is left behind. `None` unless the text decodes to exactly
+  /// [`DEVICE_SECRET_LEN`] bytes.
+  pub(crate) fn from_base64url(text: &str) -> Option<Self> {
+    let mut secret = Self([0; DEVICE_SECRET_LEN]);
+    // On failure `secret` is dropped, which wipes whatever was partly decoded.
+    let len = Base64UrlUnpadded::decode(text, &mut secret.0).ok()?.len();
+    (len == DEVICE_SECRET_LEN).then_some(secret)
   }
 
   /// The secret bytes, to hand to HPKE as the `psk`.

@@ -172,7 +172,7 @@ pub struct EpyHeader {
   pub sub: Subject,
   /// Must equal the outer token's `jti`.
   pub jti: String,
-  /// Must equal the outer token's `kid`; carried as `cnf.jkt`.
+  /// Must equal the outer token's `kid`; carried as `cnf.kid` (RFC 7800 section 3.4).
   pub cnf_kid: CompositeKeyId,
 }
 
@@ -183,7 +183,7 @@ impl EpyHeader {
   ///
   /// Returns [`EpyError::Header`] when the JSON is malformed, a parameter is missing, mistyped,
   /// forbidden or unknown, `typ` or `alg` is wrong, `kid` is not a server key identifier, or
-  /// `cnf` is not exactly `{"jkt": "dk:..."}`.
+  /// `cnf` is not exactly `{"kid": "dk:..."}`.
   pub fn from_json(json: &[u8]) -> Result<Self, EpyError> {
     let object = header::parse(json)?;
     Self::from_object(&object).map_err(EpyError::Header)
@@ -248,9 +248,7 @@ impl EpyHeader {
   }
 
   fn validate(&self) -> Result<(), HeaderError> {
-    let psk_ok =
-      self.psk_id.len() <= MAX_PSK_ID_LEN && base64url::decode(&self.psk_id).is_ok_and(|bytes| !bytes.is_empty());
-    if !psk_ok || self.jti.is_empty() {
+    if !psk_id_is_valid(&self.psk_id) || self.jti.is_empty() {
       return Err(HeaderError::Missing);
     }
     if self.cnf_kid.role() != KeyRole::Device {
@@ -279,12 +277,18 @@ impl EpyHeader {
       .str("psk_id", &self.psk_id)
       .str("sub", &self.sub.to_string())
       .str("jti", &self.jti)
-      .object("cnf", ObjectWriter::new().str("jkt", &self.cnf_kid.to_string()))
+      .object("cnf", ObjectWriter::new().str("kid", &self.cnf_kid.to_string()))
   }
 
   fn encode(&self) -> String {
     base64url::encode(self.writer().finish().as_bytes())
   }
+}
+
+/// Whether a `psk_id` value is non-empty canonical unpadded base64url of at most
+/// [`MAX_PSK_ID_LEN`] characters (section "Protected header").
+pub(crate) fn psk_id_is_valid(psk_id: &str) -> bool {
+  psk_id.len() <= MAX_PSK_ID_LEN && base64url::decode(psk_id).is_ok_and(|bytes| !bytes.is_empty())
 }
 
 /// Checks a plaintext the way a receiver must, and returns its JSON text without the trailing
@@ -339,7 +343,7 @@ mod tests {
   #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
   use wasm_bindgen_test::wasm_bindgen_test as test;
 
-  const HEADER: &str = r#"{"typ":"vnd.elide.cloud#epy+jwt","alg":"HPKE-1","kid":"srv-enc-2026-12","psk_id":"ZGV2LXBzay0wMQ","sub":"github:171284","jti":"a8a8a9cc2cfc627e4e8f7ec94670e971","cnf":{"jkt":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg"}}"#;
+  const HEADER: &str = r#"{"typ":"vnd.elide.cloud#epy+jwt","alg":"HPKE-1","kid":"srv-enc-2026-12","psk_id":"ZGV2LXBzay0wMQ","sub":"github:171284","jti":"a8a8a9cc2cfc627e4e8f7ec94670e971","cnf":{"kid":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg"}}"#;
 
   #[test]
   fn header_round_trips() {
@@ -404,7 +408,9 @@ mod tests {
         "dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg",
         HeaderError::KeyId,
       ),
-      (r#""jkt":"dk:"#, r#""jkt":"sk:"#, HeaderError::KeyId),
+      (r#""kid":"dk:"#, r#""kid":"sk:"#, HeaderError::KeyId),
+      // The `dk:` key ID under `jkt`, the RFC 9449 thumbprint member, is refused.
+      (r#""cnf":{"kid":"#, r#""cnf":{"jkt":"#, HeaderError::KeyId),
       ("github:171284", "171284", HeaderError::Missing),
     ] {
       let json = HEADER.replacen(from, to, 1);

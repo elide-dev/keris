@@ -61,6 +61,15 @@ impl Object {
     self.opt_str(name)?.ok_or(Member::Missing)
   }
 
+  /// Overwrites a string member's text with zeros and empties it, so a secret parsed into this
+  /// tree does not outlive its use. Does nothing when the member is absent or not a string.
+  pub(crate) fn wipe_str(&mut self, name: &str) {
+    if let Some((_, Json::String(value))) = self.0.iter_mut().find(|(key, _)| key == name) {
+      let mut bytes = core::mem::take(value).into_bytes();
+      zeroize::Zeroize::zeroize(bytes.as_mut_slice());
+    }
+  }
+
   /// A string member that may be absent; any other type is invalid.
   pub(crate) fn opt_str(&self, name: &str) -> Result<Option<&str>, Member> {
     match self.get(name) {

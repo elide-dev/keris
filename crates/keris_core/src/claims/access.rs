@@ -35,8 +35,8 @@ pub struct AccessTokenClaims {
   pub jti: String,
   /// The granted scopes.
   pub scope: String,
-  /// The device key the token is bound to, carried as `cnf.jkt` (section "Access token"):
-  /// a `dk:` key identifier, not a JWK thumbprint.
+  /// The device key the token is bound to, carried as `cnf.kid` (RFC 7800 section 3.4;
+  /// section "Access token"): a `dk:` key identifier.
   pub cnf_kid: CompositeKeyId,
 }
 
@@ -90,7 +90,7 @@ impl AccessTokenClaims {
       .uint("exp", self.exp)
       .str("jti", &self.jti)
       .str("scope", &self.scope)
-      .object("cnf", ObjectWriter::new().str("jkt", &self.cnf_kid.to_string()))
+      .object("cnf", ObjectWriter::new().str("kid", &self.cnf_kid.to_string()))
   }
 }
 
@@ -104,7 +104,7 @@ mod tests {
   #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
   use wasm_bindgen_test::wasm_bindgen_test as test;
 
-  const ACCESS: &str = r#"{"iss":"https://auth.elide.cloud","sub":"github:171284","preferred_username":"sgammon","aud":"https://admin.elide.cloud","client_id":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg","iat":1797019745,"exp":1797019805,"jti":"e91b5d7733a94c0c9a2f6b8e14d0c7aa","scope":"admin:cache.purge","cnf":{"jkt":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg"}}"#;
+  const ACCESS: &str = r#"{"iss":"https://auth.elide.cloud","sub":"github:171284","preferred_username":"sgammon","aud":"https://admin.elide.cloud","client_id":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg","iat":1797019745,"exp":1797019805,"jti":"e91b5d7733a94c0c9a2f6b8e14d0c7aa","scope":"admin:cache.purge","cnf":{"kid":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg"}}"#;
 
   #[test]
   fn specification_example_round_trips() {
@@ -130,14 +130,21 @@ mod tests {
         ClaimsError::Invalid,
       ),
       (
-        r#","cnf":{"jkt":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg"}"#,
+        r#","cnf":{"kid":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg"}"#,
         "",
         ClaimsError::Missing,
       ),
-      (r#""jkt":"dk:"#, r#""jkt":"sk:"#, ClaimsError::Invalid),
+      (r#""kid":"dk:"#, r#""kid":"sk:"#, ClaimsError::Invalid),
+      // The `dk:` key ID under `jkt`, the RFC 9449 thumbprint member, is refused.
+      (r#""cnf":{"kid":"#, r#""cnf":{"jkt":"#, ClaimsError::Invalid),
       (
-        r#""jkt":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg""#,
-        r#""jkt":"s4EHiPy3sorcUBc8KQqDLgKEGjNWWcaHNguntrRUBq8""#,
+        r#""cnf":{"kid":"#,
+        r#""cnf":{"jkt":"s4EHiPy3sorcUBc8KQqDLgKEGjNWWcaHNguntrRUBq8","kid":"#,
+        ClaimsError::Invalid,
+      ),
+      (
+        r#""kid":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg""#,
+        r#""kid":"s4EHiPy3sorcUBc8KQqDLgKEGjNWWcaHNguntrRUBq8""#,
         ClaimsError::Invalid,
       ),
       (

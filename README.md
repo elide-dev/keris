@@ -15,7 +15,7 @@ Developer authentication for Elide Cloud: tokens signed with a developer's SSH k
 
 | Crate | What it is |
 | --- | --- |
-| `keris_core` | Everything both sides must agree on byte for byte: JWS framing and limits, the `alg` allowlist, typed headers and claims for every token, JWKs, thumbprints and key IDs, the SSHSIG wire format, composite signature layout, DPoP and mTLS binding values, `Content-Digest`, the `epy` layout and the device secret type. Rust library only; no I/O, no signing, no verification, no encryption. |
+| `keris_core` | Everything both sides must agree on byte for byte: JWS framing and limits, the `alg` allowlist, typed headers and claims for every token, JWKs, thumbprints and key IDs, the SSHSIG wire format, composite signature layout, DPoP and mTLS binding values, `Content-Digest`, the `epy` layout, and the device secret type with its enrollment-response parser. Rust library only; no I/O, no signing, no verification, no encryption. |
 | `keris_verifier` | The server side. Depends on `keris_core` only and contains no signing code. So far only opening the `epy` claim exists, behind the `epy` feature; token verification does not. |
 | `keris_minter` | The client side: builders for every client-minted token, with two-step signing for hardware keys and SSH agents. Depends on `keris_core` only. The `epy` feature seals private claims into a device token with HPKE-1. The `software-keys` feature adds software keys for tests; never enable it in a release build. |
 | `keris_issuer` | Server-side issuance: accepting enrollments and exchanging sudo tokens for access tokens. Builds on `keris_verifier`. |
@@ -69,7 +69,7 @@ pip install 'cryptography>=50'
 cd vectors && python3 gen_vectors.py
 ```
 
-Keys, claims, Ed25519 signatures and the `epy` ciphertext are deterministic. ECDSA and ML-DSA signatures are randomized, and the mTLS test certificate is ECDSA-signed, so a full rerun changes those bytes. The script therefore keeps every vector already in the committed file byte for byte and adds only missing ones; set `KERIS_REGENERATE=1` to rebuild them all. The committed file is the one the specification quotes.
+Keys, claims, Ed25519 signatures and the `epy` ciphertext are deterministic. ECDSA and ML-DSA signatures are randomized, and the mTLS test certificate is ECDSA-signed, so a full rerun changes those bytes. The script therefore keeps every vector already in the committed file byte for byte and adds only missing ones; set `KERIS_REGENERATE=1` to rebuild them all, or `KERIS_REGENERATE=epy` (a comma-separated list of top-level names) to rebuild only those. The committed file is the one the specification quotes.
 
 The keys in the vectors are derived from fixed public seeds. They are test keys only and must never be trusted by a server.
 

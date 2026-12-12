@@ -213,7 +213,7 @@ ikm_e = seed384('epy ikmE')
 claims = {'repo':'elide-dev/elide','ref':'refs/heads/main','env':'prod'}
 plaintext = cj(claims); plaintext += b' ' * (-len(plaintext) % 64)
 jti_epy = seed('jti epy device').hex()[:32]
-eh = {'typ':'vnd.elide.cloud#epy+jwt','alg':'HPKE-1','kid':'srv-enc-2026-12','psk_id':psk_id,'sub':SUB,'jti':jti_epy,'cnf':{'jkt':dk.kid}}
+eh = {'typ':'vnd.elide.cloud#epy+jwt','alg':'HPKE-1','kid':'srv-enc-2026-12','psk_id':psk_id,'sub':SUB,'jti':jti_epy,'cnf':{'kid':dk.kid}}
 eh_seg = b64u(cj(eh))
 enc, ct = hpke1.seal(hpke1.point(srv), ikm_e, b'', eh_seg.encode(), plaintext, device_secret, b64u_dec(psk_id))
 assert hpke1.open(srv, enc, b'', eh_seg.encode(), ct, device_secret, b64u_dec(psk_id)) == plaintext
@@ -225,16 +225,24 @@ out['epy'] = {'note':'HPKE-1 in PSK mode. ikm_e is the ephemeral key material; a
               'ikm_e':b64u(ikm_e),'plaintext_claims':claims,'plaintext':plaintext.decode(),'header':eh,
               'encapsulated_key':b64u(enc),'ciphertext':b64u(ct),'epy':epy,'device_token':epy_token,
               'jose_hpke_a3_plaintext':a3_plaintext.decode()}
+# The enrollment response that delivered this device secret, as exact JSON text, so a second
+# implementation can test parsing `psk` and `psk_id` (section "Device secret").
+out['epy']['enrollment_response'] = cj({'sub':SUB,'preferred_username':USER,'dk':dk.kid,'sk':sk.kid,
+                                        'expires_at':IAT+90*86400,'psk_id':psk_id,'psk':b64u(device_secret)}).decode()
 
-# The ECDSA and ML-DSA signatures above are randomized. Unless KERIS_REGENERATE=1, every vector
-# already in the committed file is kept byte for byte and only missing ones are added.
+# The ECDSA and ML-DSA signatures above are randomized, so every vector already in the committed
+# file is kept byte for byte and only missing ones are added. KERIS_REGENERATE=1 regenerates
+# them all; KERIS_REGENERATE=name[,name...] regenerates only the named top-level vectors.
 VECTORS = 'elide-cloud-token-vectors.json'
-if os.environ.get('KERIS_REGENERATE') != '1' and os.path.exists(VECTORS):
+regenerate = os.environ.get('KERIS_REGENERATE', '')
+if regenerate != '1' and os.path.exists(VECTORS):
+    fresh = set(filter(None, regenerate.split(',')))
+    assert fresh <= set(out), fresh - set(out)
     committed = json.load(open(VECTORS))
     # The epy ciphertext is deterministic: a kept vector must still be what this script computes.
-    assert 'epy' not in committed or committed['epy']['epy'] == out['epy']['epy']
+    assert 'epy' in fresh or 'epy' not in committed or committed['epy']['epy'] == out['epy']['epy']
     for k, v in committed.items():
-        if k in out: out[k] = v
+        if k in out and k not in fresh: out[k] = v
 ssh_token, enroll = out['tier1_ssh_token']['token'], out['enrollment_statement']['token']
 bound, proof = out['tier2_dpop']['bound_ssh_token']['token'], out['tier2_dpop']['proof']['token']
 

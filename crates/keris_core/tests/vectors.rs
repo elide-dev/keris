@@ -6,8 +6,9 @@ use keris_core::claims::{
 };
 use keris_core::{
   Algorithm, Claims, Compact, CompositePublicKey, Confirmation, ContentDigest, ENCAPSULATED_KEY_LEN, EcPublicJwk,
-  EncryptedPayload, KeyRole, Kid, MAX_TOKEN_BYTES, MlDsa87PublicJwk, Namespace, PLAINTEXT_PADDING_BLOCK,
-  ProtectedHeader, SshPublicKey, TokenType, ath, check_plaintext, decode_unverified, peek_type, x5t_s256,
+  EncryptedPayload, EnrollmentSecret, KeyRole, Kid, MAX_TOKEN_BYTES, MlDsa87PublicJwk, Namespace,
+  PLAINTEXT_PADDING_BLOCK, ProtectedHeader, SshPublicKey, TokenType, ath, check_plaintext, decode_unverified,
+  peek_type, x5t_s256,
 };
 use serde_json::Value;
 // In a JS host, `#[test]` is wasm-bindgen-test's attribute, so the same tests run there.
@@ -155,6 +156,24 @@ fn the_epy_vector_has_the_layout_the_spec_requires() {
   let plaintext = text(&v, "/epy/plaintext");
   assert_eq!(plaintext.len() % PLAINTEXT_PADDING_BLOCK, 0);
   assert!(check_plaintext(plaintext.as_bytes()).is_ok());
+}
+
+#[test]
+fn the_epy_enrollment_response_delivers_the_vector_secret() {
+  let v = vectors();
+  let response = text(&v, "/epy/enrollment_response");
+  let secret = EnrollmentSecret::from_response_json(response.as_bytes())
+    .unwrap()
+    .unwrap();
+  assert_eq!(secret.psk_id(), text(&v, "/epy/psk_id"));
+  assert_eq!(secret.psk_id(), text(&v, "/epy/header/psk_id"));
+  assert_eq!(
+    keris_core::base64url::encode(secret.secret().expose()),
+    text(&v, "/epy/device_secret")
+  );
+  // The response names the device key that the vector's header binds.
+  let members: Value = serde_json::from_str(response).unwrap();
+  assert_eq!(members["dk"], v["epy"]["header"]["cnf"]["kid"]);
 }
 
 #[test]
