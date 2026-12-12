@@ -11,9 +11,22 @@ use proptest::prelude::*;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
-/// Miri and WASM have no filesystem by default, so failure seeds are only persisted in native runs.
+/// The proptest configuration.
+///
+/// Under Miri, the case count is set here: Miri isolates the interpreted program from the host
+/// environment, so `PROPTEST_CASES` never reaches it, and proptest's default of 256 cases made
+/// each property test take minutes. Shrinking is off there too, since a failure under Miri is
+/// reproduced natively. Miri and WASM have no filesystem by default, so failure seeds are only
+/// persisted in native runs.
 fn config() -> ProptestConfig {
-  if cfg!(any(miri, target_family = "wasm")) {
+  if cfg!(miri) {
+    ProptestConfig {
+      cases: MIRI_CASES,
+      max_shrink_iters: 0,
+      failure_persistence: None,
+      ..ProptestConfig::default()
+    }
+  } else if cfg!(target_family = "wasm") {
     ProptestConfig {
       failure_persistence: None,
       ..ProptestConfig::default()
@@ -22,6 +35,10 @@ fn config() -> ProptestConfig {
     ProptestConfig::default()
   }
 }
+
+/// Cases per property under Miri: enough to walk each parser's paths with arbitrary bytes, which
+/// is what Miri checks for undefined behaviour; breadth comes from the native runs and fuzzing.
+const MIRI_CASES: u32 = 8;
 
 // Strategies are built from collections, not regular expressions: compiling a regex strategy
 // takes minutes under Miri.

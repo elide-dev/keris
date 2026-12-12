@@ -10,9 +10,15 @@ permissions:
   contents: read
 jobs:
   miri:
-    name: Miri
+    name: Miri (${{ matrix.leg }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Each leg takes about 12 minutes; the limit leaves room without hiding a hang.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The host target, and i686 for WASM's 32-bit pointers.
+        leg: [host, "32"]
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -26,9 +32,11 @@ jobs:
         uses: ./.github/actions/setup
         with:
           tools: rust github:nextest-rs/nextest
-          cache-key: miri
+          cache-key: miri-${{ matrix.leg }}
       - name: Run the pure-Rust tests under Miri
-        run: mise run miri
+        env:
+          LEG: ${{ matrix.leg }}
+        run: mise run "miri:$LEG"
   fuzz:
     name: Fuzz
     runs-on: ubuntu-24.04

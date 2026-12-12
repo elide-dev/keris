@@ -124,16 +124,30 @@ description = "Run the WASM tests in every runtime"
 # One after another: the Node and workerd runs share a build directory.
 run = [{ task = "wasm:test:node" }, { task = "wasm:test:workerd" }, { task = "wasm:test:wasi" }]
 
-[tasks.miri]
-description = "Run the library crates' tests under Miri, on the host and on a 32-bit target"
-env = { MIRIFLAGS = "-Zmiri-strict-provenance", PROPTEST_CASES = "8" }
+[tasks."miri:host"]
+description = "Run the library crates' tests under Miri on the host target"
+# Miri does not pass the host environment to the program it runs, so `PROPTEST_CASES` would not
+# reach the tests: the property tests set their case count under `cfg(miri)` instead.
+env = { MIRIFLAGS = "-Zmiri-strict-provenance" }
 run = [
   "rustup toolchain install $KERIS_NIGHTLY --profile minimal --component miri,rust-src",
   "cargo +$KERIS_NIGHTLY miri nextest run --workspace --exclude keris_cli --all-features --locked",
-  # Miri cannot run a WASM test harness. A 32-bit target has WASM's pointer width, which is
-  # where its arithmetic and layout differ from a 64-bit host.
+]
+
+[tasks."miri:32"]
+description = "Run the library crates' tests under Miri on a 32-bit target"
+env = { MIRIFLAGS = "-Zmiri-strict-provenance" }
+# Miri cannot run a WASM test harness. A 32-bit target has WASM's pointer width, which is where
+# its arithmetic and layout differ from a 64-bit host.
+run = [
+  "rustup toolchain install $KERIS_NIGHTLY --profile minimal --component miri,rust-src",
   "cargo +$KERIS_NIGHTLY miri nextest run --workspace --exclude keris_cli --all-features --locked --target i686-unknown-linux-gnu",
 ]
+
+[tasks.miri]
+description = "Run the library crates' tests under Miri, on the host and on a 32-bit target"
+# One after another: each run already uses every core.
+run = [{ task = "miri:host" }, { task = "miri:32" }]
 
 [tasks.fuzz]
 description = "Run every fuzz target for FUZZ_SECONDS each (default 30)"
