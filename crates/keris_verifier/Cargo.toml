@@ -21,7 +21,8 @@ es384 = ["dep:p384"]
 epy = ["dep:hpke"]
 # ML-DSA-87 verification through AWS-LC (`aws-lc-rs`) instead of the pure-Rust `ml-dsa` crate.
 # AWS-LC is C and assembly: it is not built for WASM targets or under Miri, where this feature is
-# inert and verification stays on `ml-dsa`. See `MlDsaBackend`.
+# inert and verification stays on `ml-dsa`. See `MlDsaBackend`. Building it needs a C compiler and,
+# on Windows x86-64, NASM on PATH (mise.toml installs it there); there is no prebuilt fallback.
 aws-lc = ["dep:aws-lc-rs"]
 
 [dependencies]
@@ -34,11 +35,6 @@ hpke = { workspace = true, optional = true }
 
 [target.'cfg(not(any(target_family = "wasm", miri)))'.dependencies]
 aws-lc-rs = { workspace = true, optional = true }
-
-# Windows x86-64 builds AWS-LC's assembly with NASM. Without NASM installed, use the
-# pre-assembled objects that ship inside aws-lc-sys.
-[target.'cfg(all(windows, target_arch = "x86_64", not(miri)))'.dependencies]
-aws-lc-rs = { workspace = true, optional = true, features = ["prebuilt-nasm"] }
 
 [dev-dependencies]
 serde_json.workspace = true

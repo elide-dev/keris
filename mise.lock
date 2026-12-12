@@ -474,6 +474,15 @@ url = "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wa
 url_api = "https://api.github.com/repos/wasm-bindgen/wasm-bindgen/releases/assets/691140662"
 provenance = "github-attestations"
 
+[[tools."http:nasm"]]
+version = "3.02"
+backend = "http:nasm"
+specifiers = ["3.02"]
+
+[tools."http:nasm"."platforms.windows-x64"]
+checksum = "sha256:161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7"
+url = "https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip"
+
 [[tools.node]]
 version = "26.15.0"
 backend = "core:node"

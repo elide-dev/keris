@@ -21,6 +21,10 @@ node = "26.15.0"
 # previews. Bikeshed is a CPython program, so uv provides Python and runs it from spec/uv.lock.
 "github:elide-dev/elide" = "1.7.0-rc.1"
 uv = "0.13.14"
+# Windows x86-64 only: aws-lc-sys assembles AWS-LC's x86-64 code with NASM, for keris_verifier's
+# `aws-lc` feature. No registry carries NASM, so it comes from nasm.us, and mise.lock holds the
+# archive's SHA-256. NASM publishes no checksums; the locked one was computed from the download.
+"http:nasm" = { version = "3.02", os = ["windows"], url = "https://www.nasm.us/pub/nasm/releasebuilds/{{ version }}/win64/nasm-{{ version }}-win64.zip", bin_path = "nasm-{{ version }}" }
 
 [env]
 # The one nightly pin. Miri and libFuzzer need unstable compiler features.

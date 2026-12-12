@@ -24,7 +24,8 @@
 //!
 //! - `es384`: the `ES384+ML-DSA-87` composite (Extended level).
 //! - `aws-lc`: ML-DSA-87 verification through AWS-LC instead of the pure-Rust `ml-dsa` crate,
-//!   on targets that can build it; see [`MlDsaBackend`].
+//!   on targets that can build it; see [`MlDsaBackend`]. Building AWS-LC needs a C compiler and,
+//!   on Windows x86-64, NASM on `PATH`.
 //! - `epy`: opening the encrypted `epy` claim of a verified device token (`SealedPayload`).
 
 mod composite;
