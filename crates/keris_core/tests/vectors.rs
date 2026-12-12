@@ -6,7 +6,7 @@ use keris_core::claims::{
 };
 use keris_core::{
   Algorithm, Claims, Compact, CompositePublicKey, Confirmation, ContentDigest, ENCAPSULATED_KEY_LEN, EcPublicJwk,
-  EncryptedPayload, EnrollmentSecret, KeyRole, Kid, MAX_TOKEN_BYTES, MlDsa87PublicJwk, Namespace,
+  EncryptedPayload, EnrollmentResponse, KeyRole, Kid, MAX_TOKEN_BYTES, MlDsa87PublicJwk, Namespace,
   PLAINTEXT_PADDING_BLOCK, ProtectedHeader, SshPublicKey, TokenType, ath, check_plaintext, decode_unverified,
   peek_type, x5t_s256,
 };
@@ -162,18 +162,21 @@ fn the_epy_vector_has_the_layout_the_spec_requires() {
 fn the_epy_enrollment_response_delivers_the_vector_secret() {
   let v = vectors();
   let response = text(&v, "/epy/enrollment_response");
-  let secret = EnrollmentSecret::from_response_json(response.as_bytes())
-    .unwrap()
-    .unwrap();
+  let parsed = EnrollmentResponse::from_json(response.as_bytes()).unwrap();
+  // It names the keys and account the enrollment statement enrolled.
+  let (_, statement, _) = round_trip::<EnrollmentClaims>(&v, "/enrollment_statement");
+  let dk = statement.keys.dk.kid(KeyRole::Device);
+  let sk = statement.keys.sk.kid(KeyRole::Sudo);
+  assert_eq!(parsed.check(&statement.sub, &dk, &sk, statement.iat), Ok(()));
+  assert_eq!(parsed.dk.to_string(), text(&v, "/epy/header/cnf/kid"));
+  assert_eq!(parsed.preferred_username, statement.preferred_username);
+  let secret = parsed.into_secret().unwrap();
   assert_eq!(secret.psk_id(), text(&v, "/epy/psk_id"));
   assert_eq!(secret.psk_id(), text(&v, "/epy/header/psk_id"));
   assert_eq!(
     keris_core::base64url::encode(secret.secret().expose()),
     text(&v, "/epy/device_secret")
   );
-  // The response names the device key that the vector's header binds.
-  let members: Value = serde_json::from_str(response).unwrap();
-  assert_eq!(members["dk"], v["epy"]["header"]["cnf"]["kid"]);
 }
 
 #[test]

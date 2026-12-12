@@ -23,7 +23,7 @@ use core::str::FromStr;
 pub use access::AccessTokenClaims;
 pub use device::DeviceClaims;
 pub use dpop::DpopProofClaims;
-pub use enrollment::{DeviceInfo, EnrollmentClaims, EnrollmentKeys};
+pub use enrollment::{DeviceHardware, DeviceInfo, EnrollmentClaims, EnrollmentKeys, MAX_DEVICE_NAME_LEN, Platform};
 pub use ssh::SshClaims;
 pub use sudo::{SudoClaims, SudoRequest};
 
@@ -41,6 +41,9 @@ pub const SSH_TOKEN_MAX_LIFETIME: u64 = 600;
 pub const DPOP_BOUND_SSH_TOKEN_MAX_LIFETIME: u64 = 86_400;
 /// The longest lifetime of an enrollment statement, in seconds.
 pub const ENROLLMENT_MAX_LIFETIME: u64 = 300;
+/// The longest validity of an enrollment, 90 days, in seconds (section "Enrollment rules"):
+/// the most an enrollment response's `expires_at` may lie after the response.
+pub const MAX_ENROLLMENT_VALIDITY: u64 = 90 * 86_400;
 /// The longest lifetime of a device token, in seconds.
 pub const DEVICE_TOKEN_MAX_LIFETIME: u64 = 600;
 /// The lifetime a client should not exceed for a single-use device token, in seconds.

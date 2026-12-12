@@ -2,7 +2,8 @@
 //! fabricated keys and signature bytes. Needs no signing code.
 
 use keris_core::claims::{
-  DeviceClaims, DeviceInfo, DpopProofClaims, EnrollmentClaims, EnrollmentKeys, SshClaims, SudoClaims, SudoRequest,
+  DeviceClaims, DeviceInfo, DpopProofClaims, EnrollmentClaims, EnrollmentKeys, Platform, SshClaims, SudoClaims,
+  SudoRequest,
 };
 use keris_core::{
   Algorithm, ClaimsError, Compact, CompositeKeyId, CompositePublicKey, Confirmation, ContentDigest, Curve, EcPublicJwk,
@@ -77,11 +78,7 @@ mod support {
   }
 
   pub(super) fn enrollment() -> EnrollmentBuilder {
-    let device = DeviceInfo {
-      name: "sam-mbp".into(),
-      platform: "macos".into(),
-      hw: "secure-enclave".into(),
-    };
+    let device = DeviceInfo::new("sam-mbp", Platform::MacOs).unwrap();
     let keys = EnrollmentKeys {
       dk: composite(1),
       sk: composite(2),
@@ -263,11 +260,7 @@ fn enrollment_statements() {
     dk: composite(1),
     sk: composite(1),
   };
-  let device = DeviceInfo {
-    name: "n".into(),
-    platform: "p".into(),
-    hw: "h".into(),
-  };
+  let device = DeviceInfo::new("n", Platform::Linux).unwrap();
   let same_keys = EnrollmentBuilder::new(
     sub(),
     "sgammon",
@@ -362,18 +355,14 @@ fn an_oversized_token_is_refused() {
     Err(MintError::TooLarge)
   ));
   // An enrollment statement past even the enrollment limit.
-  let device = DeviceInfo {
-    name: "n".repeat(8000),
-    platform: "macos".into(),
-    hw: "secure-enclave".into(),
-  };
+  let device = DeviceInfo::new("sam-mbp", Platform::MacOs).unwrap();
   let keys = EnrollmentKeys {
     dk: composite(1),
     sk: composite(2),
   };
   let huge = EnrollmentBuilder::new(
     sub(),
-    "sgammon",
+    "u".repeat(8000),
     "https://auth.elide.cloud/enroll",
     IAT,
     jti(),

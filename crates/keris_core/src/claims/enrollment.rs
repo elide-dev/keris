@@ -8,39 +8,138 @@ use crate::json::{Object, ObjectWriter};
 use crate::jwk::CompositePublicKey;
 use crate::typ::TokenType;
 
+/// The longest `device.name`, in bytes of UTF-8 (section "Enrollment statement").
+pub const MAX_DEVICE_NAME_LEN: usize = 64;
+
+/// The enrolling machine's operating system, `device.platform` (section "Platform support").
+///
+/// A closed set: a server rejects any other value, and adding one is a specification revision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Platform {
+  /// `macos`.
+  MacOs,
+  /// `linux`.
+  Linux,
+  /// `windows`.
+  Windows,
+}
+
+impl Platform {
+  /// The value as it appears in the statement.
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::MacOs => "macos",
+      Self::Linux => "linux",
+      Self::Windows => "windows",
+    }
+  }
+
+  /// The only key hardware an enrollable machine of this platform has: the Secure Enclave on
+  /// macOS, a TPM 2.0 on Linux and Windows (section "Platform support").
+  #[must_use]
+  pub const fn hardware(self) -> DeviceHardware {
+    match self {
+      Self::MacOs => DeviceHardware::SecureEnclave,
+      Self::Linux | Self::Windows => DeviceHardware::Tpm,
+    }
+  }
+
+  fn parse(value: &str) -> Result<Self, ClaimsError> {
+    match value {
+      "macos" => Ok(Self::MacOs),
+      "linux" => Ok(Self::Linux),
+      "windows" => Ok(Self::Windows),
+      _ => Err(ClaimsError::Invalid),
+    }
+  }
+}
+
+/// The hardware that holds the enrolled keys, `device.hw` (section "Platform support").
+///
+/// A closed set with no software value: software-only keys must not be enrolled (section "Key
+/// rules"). A server rejects any other value, and adding one is a specification revision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DeviceHardware {
+  /// `secure-enclave`: the Apple Secure Enclave.
+  SecureEnclave,
+  /// `tpm`: a TPM 2.0.
+  Tpm,
+}
+
+impl DeviceHardware {
+  /// The value as it appears in the statement.
+  #[must_use]
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::SecureEnclave => "secure-enclave",
+      Self::Tpm => "tpm",
+    }
+  }
+
+  fn parse(value: &str) -> Result<Self, ClaimsError> {
+    match value {
+      "secure-enclave" => Ok(Self::SecureEnclave),
+      "tpm" => Ok(Self::Tpm),
+      _ => Err(ClaimsError::Invalid),
+    }
+  }
+}
+
 /// The self-reported description of the enrolling machine, `device`.
 ///
-/// Serialized in the order `name`, `platform`, `hw`.
+/// Serialized in the order `name`, `platform`, `hw`. `hw` must be the hardware of `platform`
+/// ([`Platform::hardware`]); it stays self-reported (section "Enrollment rules").
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DeviceInfo {
-  /// A human-readable machine name.
+  /// A display label for the machine: 1 to [`MAX_DEVICE_NAME_LEN`] bytes, no control
+  /// characters. Never used for an authorization decision.
   pub name: String,
-  /// The operating system, such as `macos`.
-  pub platform: String,
-  /// The key hardware, such as `secure-enclave`. Self-reported (section "Enrollment rules").
-  pub hw: String,
+  /// The operating system.
+  pub platform: Platform,
+  /// The key hardware.
+  pub hw: DeviceHardware,
 }
 
 impl DeviceInfo {
+  /// A machine of `platform` named `name`, with the platform's key hardware.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ClaimsError::Invalid`] when `name` is empty, longer than
+  /// [`MAX_DEVICE_NAME_LEN`] bytes or holds a control character.
+  pub fn new(name: impl Into<String>, platform: Platform) -> Result<Self, ClaimsError> {
+    let info = Self {
+      name: name.into(),
+      platform,
+      hw: platform.hardware(),
+    };
+    info.validate()?;
+    Ok(info)
+  }
+
   fn from_object(object: &Object) -> Result<Self, ClaimsError> {
     Ok(Self {
       name: object.str("name")?.to_owned(),
-      platform: object.str("platform")?.to_owned(),
-      hw: object.str("hw")?.to_owned(),
+      platform: Platform::parse(object.str("platform")?)?,
+      hw: DeviceHardware::parse(object.str("hw")?)?,
     })
   }
 
   fn validate(&self) -> Result<(), ClaimsError> {
-    non_empty(&self.name)?;
-    non_empty(&self.platform)?;
-    non_empty(&self.hw)
+    let name_ok =
+      !self.name.is_empty() && self.name.len() <= MAX_DEVICE_NAME_LEN && !self.name.chars().any(char::is_control);
+    if !name_ok || self.hw != self.platform.hardware() {
+      return Err(ClaimsError::Invalid);
+    }
+    Ok(())
   }
 
   fn writer(&self) -> ObjectWriter {
     ObjectWriter::new()
       .str("name", &self.name)
-      .str("platform", &self.platform)
-      .str("hw", &self.hw)
+      .str("platform", self.platform.as_str())
+      .str("hw", self.hw.as_str())
   }
 }
 
@@ -172,11 +271,7 @@ mod tests {
       iat: 1_797_019_740,
       exp: 1_797_020_040,
       jti: "b4759e534dac4d2cb5819e377439046a".into(),
-      device: DeviceInfo {
-        name: "sam-mbp".into(),
-        platform: "macos".into(),
-        hw: "secure-enclave".into(),
-      },
+      device: DeviceInfo::new("sam-mbp", Platform::MacOs).unwrap(),
       keys: EnrollmentKeys { dk: key(1), sk: key(2) },
     }
   }
@@ -188,6 +283,45 @@ mod tests {
     assert!(json.starts_with(r#"{"sub":"github:171284","preferred_username":"sgammon","aud":"https://auth.elide.cloud/enroll","iat":1797019740,"exp":1797020040,"jti":"b4759e534dac4d2cb5819e377439046a","device":{"name":"sam-mbp","platform":"macos","hw":"secure-enclave"},"keys":{"dk":{"alg":"ES256+ML-DSA-87","ec":{"kty":"EC","crv":"P-256","x":"#));
     assert_eq!(EnrollmentClaims::from_json(json.as_bytes()), Ok(claims.clone()));
     assert_eq!(claims.check_lifetime(), Ok(()));
+  }
+
+  #[test]
+  fn device_values_are_closed_sets() {
+    for (platform, hw) in [
+      (Platform::MacOs, "secure-enclave"),
+      (Platform::Linux, "tpm"),
+      (Platform::Windows, "tpm"),
+    ] {
+      let info = DeviceInfo::new("m", platform).unwrap();
+      assert_eq!(info.hw.as_str(), hw);
+      let mut claims = claims();
+      claims.device = info.clone();
+      let json = claims.to_json().unwrap();
+      assert_eq!(EnrollmentClaims::from_json(json.as_bytes()).unwrap().device, info);
+    }
+    // Names: 64 bytes is the limit, counted in UTF-8, and any printable text is allowed.
+    assert!(DeviceInfo::new("a".repeat(MAX_DEVICE_NAME_LEN), Platform::Linux).is_ok());
+    assert!(DeviceInfo::new("Sam's MacBook Pro (ünïcode)", Platform::MacOs).is_ok());
+    for bad in [
+      String::new(),
+      "a".repeat(65),
+      "é".repeat(33),
+      "tab\there".into(),
+      "del\u{7f}".into(),
+    ] {
+      assert_eq!(
+        DeviceInfo::new(bad.clone(), Platform::Linux),
+        Err(ClaimsError::Invalid),
+        "{bad:?}"
+      );
+    }
+    let mismatched = DeviceInfo {
+      hw: DeviceHardware::Tpm,
+      ..DeviceInfo::new("m", Platform::MacOs).unwrap()
+    };
+    let mut claims = claims();
+    claims.device = mismatched;
+    assert_eq!(claims.to_json(), Err(ClaimsError::Invalid));
   }
 
   #[test]
@@ -204,6 +338,23 @@ mod tests {
         ClaimsError::Missing,
       ),
       (r#""hw":"secure-enclave""#, r#""hw":"""#, ClaimsError::Invalid),
+      // Closed sets: unknown values, other spellings and a software store are rejected.
+      (r#""hw":"secure-enclave""#, r#""hw":"software""#, ClaimsError::Invalid),
+      (
+        r#""hw":"secure-enclave""#,
+        r#""hw":"Secure-Enclave""#,
+        ClaimsError::Invalid,
+      ),
+      (r#""platform":"macos""#, r#""platform":"darwin""#, ClaimsError::Invalid),
+      (r#""platform":"macos""#, r#""platform":"MacOS""#, ClaimsError::Invalid),
+      (r#""platform":"macos""#, r#""platform":1"#, ClaimsError::Invalid),
+      // Each platform has exactly one key hardware.
+      (r#""hw":"secure-enclave""#, r#""hw":"tpm""#, ClaimsError::Invalid),
+      (r#""platform":"macos""#, r#""platform":"linux""#, ClaimsError::Invalid),
+      (r#""platform":"macos""#, r#""platform":"windows""#, ClaimsError::Invalid),
+      (r#""name":"sam-mbp""#, r#""name":"""#, ClaimsError::Invalid),
+      (r#""name":"sam-mbp""#, r#""name":"sam\nmbp""#, ClaimsError::Invalid),
+      (r#""name":"sam-mbp""#, r#""name":"sam\u0000""#, ClaimsError::Invalid),
       (r#","hw":"secure-enclave""#, "", ClaimsError::Missing),
       (r#""keys":{"dk""#, r#""keys":{"xk""#, ClaimsError::Missing),
       (

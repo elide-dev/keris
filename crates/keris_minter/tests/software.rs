@@ -5,7 +5,7 @@
 
 use base64ct::{Base64, Encoding};
 use keris_core::claims::{
-  DeviceClaims, DeviceInfo, DpopProofClaims, EnrollmentClaims, EnrollmentKeys, SshClaims, SudoClaims,
+  DeviceClaims, DeviceInfo, DpopProofClaims, EnrollmentClaims, EnrollmentKeys, Platform, SshClaims, SudoClaims,
 };
 use keris_core::{Claims, Compact, CompositePublicKey, KeyRole, Subject, TokenType, base64url, decode_unverified};
 use keris_minter::software::{SoftwareCompositeKey, SoftwareP256Key, SoftwareSshKey, vector_seed};
@@ -190,11 +190,7 @@ fn ed25519_signed_vectors_are_reproduced_byte_for_byte() {
   .unwrap();
   assert_eq!(bound, text(&v, "/tier2_dpop/bound_ssh_token/token"));
 
-  let device = DeviceInfo {
-    name: "sam-mbp".into(),
-    platform: "macos".into(),
-    hw: "secure-enclave".into(),
-  };
+  let device = DeviceInfo::new("sam-mbp", Platform::MacOs).unwrap();
   let keys = EnrollmentKeys {
     dk: composite(KeyRole::Device).public_key().clone(),
     sk: composite(KeyRole::Sudo).public_key().clone(),
@@ -322,11 +318,7 @@ fn dpop_proof_matches_and_verifies() {
 fn a_device_key_renewal_fits_the_enrollment_limit() {
   let v = vectors();
   let dk = composite(KeyRole::Device);
-  let device = DeviceInfo {
-    name: "sam-mbp".into(),
-    platform: "macos".into(),
-    hw: "secure-enclave".into(),
-  };
+  let device = DeviceInfo::new("sam-mbp", Platform::MacOs).unwrap();
   let keys = EnrollmentKeys {
     dk: dk.public_key().clone(),
     sk: composite(KeyRole::Sudo).public_key().clone(),

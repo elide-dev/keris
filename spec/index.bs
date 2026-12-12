@@ -276,7 +276,7 @@ Profiles add further keys: the delegated key ([[#dpop-binding]]), the device sec
 4. The client signs a device token with the new device key.
 5. The client posts the statement, with that device token as the request's credential.
 6. The server verifies both, and confirms the SSH public key is registered to the GitHub account named in `sub`.
-7. The server pins both public keys and returns the enrollment expiry.
+7. The server pins both public keys and returns the [=enrollment response=] ([[#keys-and-enrollment-enrollment-response]]).
 
 <figure class="diagram" id="fig-enrollment-sequence">
   <div class="diagram-canvas" tabindex="0" role="region" aria-label="Enrollment sequence diagram">
@@ -336,7 +336,42 @@ Public key coordinates are omitted above for length.
 - The server MUST recheck at least daily that the SSH key is still registered to the account, and MUST revoke the enrollment when it is not.
   <span class="rationale">without this, removing a developer from GitHub leaves their enrolled devices valid until expiry.</span>
 - At the same recheck the server MUST refresh the account's GitHub organization and team membership. That membership is the only source of roles; tokens never carry roles.
+- `device.platform` MUST be one of `macos`, `linux` and `windows`, the platforms of [[#keys-and-enrollment-platform-support]].
+- `device.hw` MUST be `secure-enclave` when `device.platform` is `macos`, and `tpm` when it is `linux` or `windows`.
+  <span class="rationale">each platform has one key store that meets the minimum for enrollment, and software-only keys cannot enroll, so there is no software value.</span>
+- The server MUST reject a statement whose `device.platform` or `device.hw` is any other value, or whose `device.hw` does not match its platform. Adding a value is a revision of this specification.
+- `device.name` is a display label. It MUST be 1 to 64 bytes of UTF-8 and MUST NOT contain a control character. Servers MUST NOT make any authorization decision from it.
 - `device.hw` is self-reported. A client MAY attach TPM key certification, and a server MAY require it by policy.
+
+## Enrollment response ## {#keys-and-enrollment-enrollment-response}
+
+The server answers a statement it accepts with the <dfn export>enrollment response</dfn>, a JSON object. [[#http-examples-core-enrollment]] shows one.
+
+<div class="table-scroll" role="region" aria-label="Enrollment response members" tabindex="0">
+<table class="data" id="table-enrollment-response">
+  <caption>Enrollment response members</caption>
+  <thead>
+    <tr><th>Member</th><th>Requirement</th><th>Rule</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>sub</code></td><td>MUST</td><td>Equal to the statement's <code>sub</code></td></tr>
+    <tr><td><code>preferred_username</code></td><td>MUST</td><td>The GitHub login stored with the pin, for display only</td></tr>
+    <tr><td><code>dk</code></td><td>MUST</td><td>The <code>dk:</code> key ID of the device key the statement named</td></tr>
+    <tr><td><code>sk</code></td><td>MUST</td><td>The <code>sk:</code> key ID of the sudo key the statement named</td></tr>
+    <tr><td><code>expires_at</code></td><td>MUST</td><td>When the enrollment expires, in seconds since the epoch; after the response and no more than 90 days after it</td></tr>
+    <tr><td><code>psk_id</code></td><td>With <code>epy</code></td><td>The device secret's identifier ([[#encrypted-payload-device-secret]])</td></tr>
+    <tr><td><code>psk</code></td><td>With <code>epy</code></td><td>The device secret, unpadded base64url ([[#encrypted-payload-device-secret]])</td></tr>
+  </tbody>
+</table>
+</div>
+
+- A server that does not implement the `epy` profile MUST NOT send `psk_id` or `psk`.
+- A renewal gets the same response. Its `dk` and `sk` are the keys the renewal statement named, and `expires_at` restarts from the renewal.
+- The client MUST reject a response that is not a JSON object, holds a duplicate member, lacks a required member, or has a member of the wrong type or form.
+- The client MUST reject a response whose `sub`, `dk` or `sk` differs from the statement it sent, or whose `expires_at` is not in the future or lies more than 90 days ahead, allowing 60 seconds of clock skew.
+- The client MUST NOT compare `preferred_username` with the statement's. It is a display label.
+  <span class="rationale">the server may store the login in GitHub's canonical case.</span>
+- The client MUST ignore members it does not recognize, as servers ignore unrecognized claims.
 
 # SSH token (tier 1) # {#ssh-token}
 
@@ -863,7 +898,7 @@ The field names above are examples; the private claim set is defined per service
 - A server that implements this profile MUST return a <dfn export>device secret</dfn> and its `psk_id` in the enrollment response.
 - The device secret MUST be 32 bytes from the server's CSPRNG and MUST be unique per enrollment.
 - The enrollment response MUST carry the device secret as the string member `psk`, its 32 bytes encoded as unpadded base64url (43 characters), and its identifier as the string member `psk_id`, in the form [[#encrypted-payload-protected-header]] requires. The two members MUST appear together or not at all.
-- A client MUST reject a response that carries only one of them, a `psk` that does not decode to exactly 32 bytes of canonical unpadded base64url, or a duplicate member.
+- A client MUST reject a response that carries only one of them, or a `psk` that does not decode to exactly 32 bytes of canonical unpadded base64url. [[#keys-and-enrollment-enrollment-response]] gives the response's other rules.
 - The client MUST seal it with the Secure Enclave or TPM. The [=pin store=] MUST envelope-encrypt it under a KMS or HSM key.
 - Only the decrypting service MAY read device secrets. [=Gateways=] MUST NOT have access.
 - The enrollment exchange MUST then run over TLS 1.3 with a hybrid post-quantum key exchange, and its response MUST be sent with `Cache-Control: no-store`.

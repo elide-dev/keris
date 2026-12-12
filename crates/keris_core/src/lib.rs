@@ -14,7 +14,7 @@
 //! - Composite signature layout ([`CompositeSignature`]) and ML-DSA context strings.
 //! - DPoP `ath` and mTLS `x5t#S256` values, and `Content-Digest`.
 //! - The `epy` JWE layout, its header and plaintext rules ([`EncryptedPayload`]), and the
-//!   [`DeviceSecret`] that keys it, read from the enrollment response by [`EnrollmentSecret`].
+//!   [`DeviceSecret`] that keys it, read from the [`EnrollmentResponse`].
 //! - [`decode_unverified`], which parses a token without checking its signature.
 //!
 //! It performs no I/O, reads no clock, draws no randomness, and contains no signing, signature
@@ -51,7 +51,7 @@ pub use claims::{Claims, ClaimsError, Confirmation, LifetimeError, Subject, chec
 pub use composite::{CompositeError, CompositeSignature, HTTPSIG_CONTEXT};
 pub use device_secret::{DEVICE_SECRET_LEN, DeviceSecret, DeviceSecretLengthError};
 pub use digest::{ContentDigest, ContentDigestError};
-pub use enrollment_response::{EnrollmentResponseError, EnrollmentSecret};
+pub use enrollment_response::{EnrollmentResponse, EnrollmentResponseError, EnrollmentSecret};
 pub use epy::{
   ENCAPSULATED_KEY_LEN, EncryptedPayload, EpyError, EpyHeader, HPKE_INFO, MAX_PLAINTEXT_LEN, MAX_PSK_ID_LEN,
   PLAINTEXT_PADDING_BLOCK, RESERVED_PLAINTEXT_CLAIMS, check_plaintext, pad_plaintext,
