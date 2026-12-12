@@ -38,6 +38,9 @@ pub const HASH_ALGORITHM: &str = "sha512";
 const MAX_FIELD_LEN: usize = 16 * 1024;
 /// The smallest RSA modulus the specification accepts, in bits.
 pub const MIN_RSA_BITS: usize = 3072;
+/// The largest RSA modulus the specification accepts, in bits (section "Enrollment rules"):
+/// verification cost grows with the modulus, and no real SSH key is larger.
+pub const MAX_RSA_BITS: usize = 8192;
 
 /// Why bytes are not an acceptable SSHSIG, SSH public key or SSH signature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -53,7 +56,7 @@ pub enum SshsigError {
   /// The hash algorithm is not `sha512`.
   #[error("SSH signature has the wrong hash algorithm")]
   HashAlgorithm,
-  /// The key type is not allowed, or an RSA key is shorter than 3072 bits.
+  /// The key type is not allowed, or an RSA key is outside 3072 to 8192 bits.
   #[error("SSH key type is not allowed")]
   KeyType,
   /// The signature algorithm does not belong to the key type, such as `ssh-rsa` (SHA-1) for an
@@ -129,12 +132,13 @@ impl SshPublicKey {
   /// Parses a public key blob (RFC 4253 section 6.6 and its successors).
   ///
   /// The blob must be one of the key types of the table "SSH key types and their alg values",
-  /// well formed for that type, with no trailing bytes. RSA keys must be 3072 bits or more.
+  /// well formed for that type, with no trailing bytes. RSA keys must be 3072 to 8192 bits.
   /// Certificates are not accepted.
   ///
   /// # Errors
   ///
-  /// Returns [`SshsigError::KeyType`] for a key type that is not allowed or a short RSA key,
+  /// Returns [`SshsigError::KeyType`] for a key type that is not allowed or an RSA key outside
+  /// 3072 to 8192 bits,
   /// and [`SshsigError::Malformed`] for a blob that is not well formed.
   pub fn from_blob(blob: &[u8]) -> Result<Self, SshsigError> {
     if blob.len() > MAX_FIELD_LEN {
@@ -163,7 +167,7 @@ impl SshPublicKey {
       }
       Algorithm::SshsigRsaSha512 => {
         r.string()?;
-        if mpint_bits(r.string()?) < MIN_RSA_BITS {
+        if !(MIN_RSA_BITS..=MAX_RSA_BITS).contains(&mpint_bits(r.string()?)) {
           return Err(SshsigError::KeyType);
         }
       }
@@ -590,6 +594,9 @@ mod tests {
     };
     assert_eq!(SshPublicKey::from_blob(&rsa(2048)), Err(SshsigError::KeyType));
     assert_eq!(SshPublicKey::from_blob(&rsa(3064)), Err(SshsigError::KeyType));
+    assert!(SshPublicKey::from_blob(&rsa(8192)).is_ok());
+    assert_eq!(SshPublicKey::from_blob(&rsa(8200)), Err(SshsigError::KeyType));
+    assert_eq!(SshPublicKey::from_blob(&rsa(16384)), Err(SshsigError::KeyType));
     let key = SshPublicKey::from_blob(&rsa(3072)).unwrap();
     assert_eq!(key.algorithm(), Algorithm::SshsigRsaSha512);
     // RSA needs rsa-sha2-512; SHA-1 `ssh-rsa` and SHA-256 are refused.

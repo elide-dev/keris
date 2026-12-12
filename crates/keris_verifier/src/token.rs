@@ -2,11 +2,26 @@
 //! the sudo token in its direct form (section "Sudo token, direct form").
 
 use keris_core::claims::{Claims, DEVICE_TOKEN_MAX_LIFETIME, DeviceClaims, SudoClaims, SudoRequest};
-use keris_core::{CompositeKeyId, ContentDigest, DecodeError, KeyRole, Kid, Unverified, decode_unverified};
+use keris_core::{
+  CompositeKeyId, ContentDigest, DecodeError, HeaderError, KeyRole, Kid, Unverified, decode_unverified,
+};
 
 use crate::context::{Context, HttpRequest, PinnedKey};
 use crate::state::Unconsumed;
 use crate::{VerifyError, composite};
+
+/// Decodes a framed token as a `C` token, without verifying it: size for the type, `typ`, the
+/// `alg` allowlist, the `kid` form, forbidden header parameters and the claims' structure.
+pub(crate) fn decode<C: Claims>(compact: keris_core::Compact<'_>) -> Result<Unverified<'_, C>, VerifyError> {
+  decode_unverified::<C>(&compact).map_err(|error| match error {
+    DecodeError::TooLarge => VerifyError::TooLarge,
+    DecodeError::Header(HeaderError::Type) => VerifyError::TypeMismatch,
+    DecodeError::Header(HeaderError::Algorithm) => VerifyError::Algorithm,
+    // A `kid` of the wrong form or role for this `typ`.
+    DecodeError::Header(HeaderError::KeyId) => VerifyError::UnknownKey,
+    _ => VerifyError::Malformed,
+  })
+}
 
 /// A device or sudo token whose header and claims parsed. **Nothing in it is verified.**
 ///
@@ -24,15 +39,7 @@ pub type SudoToken<'a> = CompositeToken<'a, SudoClaims>;
 
 impl<'a, C: Claims<Header = keris_core::JwsHeader>> CompositeToken<'a, C> {
   fn parse_as(token: &'a str, role: KeyRole) -> Result<Self, VerifyError> {
-    let compact = crate::framed(token)?;
-    let token = decode_unverified::<C>(&compact).map_err(|error| match error {
-      DecodeError::TooLarge => VerifyError::TooLarge,
-      DecodeError::Header(keris_core::HeaderError::Type) => VerifyError::TypeMismatch,
-      DecodeError::Header(keris_core::HeaderError::Algorithm) => VerifyError::Algorithm,
-      // A `kid` of the wrong form or role for this `typ`.
-      DecodeError::Header(keris_core::HeaderError::KeyId) => VerifyError::UnknownKey,
-      _ => VerifyError::Malformed,
-    })?;
+    let token = decode::<C>(crate::framed(token)?)?;
     let Kid::Composite(kid) = token.header().kid() else {
       return Err(VerifyError::Malformed);
     };
@@ -114,9 +121,9 @@ impl<'a> SudoToken<'a> {
   }
 
   /// Verifies a sudo token in its direct form against the pinned sudo key and the request it
-  /// arrived with (steps 2 to 5, 7 and 8 of section "Sudo token, direct form, Verification").
-  /// Step 6, the single-use check, is the caller's, and so is step 9, the authorization
-  /// decision.
+  /// arrived with (steps 2 to 7 of section "Sudo token, direct form, Verification"). Step 8,
+  /// the single-use check, is the caller's, through [`Unconsumed`], and so is step 9, the
+  /// authorization decision.
   ///
   /// # Errors
   ///

@@ -7,7 +7,7 @@ use keris_core::claims::{
 use keris_core::{
   Algorithm, Claims, Compact, CompositePublicKey, Confirmation, ContentDigest, ENCAPSULATED_KEY_LEN, EcPublicJwk,
   EncryptedPayload, EnrollmentResponse, KeyRole, Kid, MAX_TOKEN_BYTES, MlDsa87PublicJwk, Namespace,
-  PLAINTEXT_PADDING_BLOCK, ProtectedHeader, SshPublicKey, TokenType, ath, check_plaintext, decode_unverified,
+  PLAINTEXT_PADDING_BLOCK, ProtectedHeader, SshPublicKey, SshSig, TokenType, ath, check_plaintext, decode_unverified,
   peek_type, x5t_s256,
 };
 use serde_json::Value;
@@ -103,7 +103,9 @@ use support::{composite_key, round_trip, text, token, tokens, vectors};
 fn every_vector_token_is_well_framed() {
   let mut found = Vec::new();
   tokens(&vectors(), "", &mut found);
-  assert_eq!(found.len(), 9, "the vector file holds nine tokens and proofs");
+  // Nine, plus an SSH token for each of the six other SSH key types and two FIDO tokens without
+  // user presence.
+  assert_eq!(found.len(), 17, "the vector file holds seventeen tokens and proofs");
   for (path, token) in found {
     assert!(token.len() <= MAX_TOKEN_BYTES, "{path} is over the size limit");
     let compact = Compact::split(&token).unwrap_or_else(|error| panic!("{path}: {error}"));
@@ -133,6 +135,20 @@ fn every_vector_token_round_trips_through_its_types() {
   assert_eq!(bound.max_lifetime(), 86_400);
   assert_eq!(bound.check_lifetime(), Ok(()));
   round_trip::<DpopProofClaims>(&v, "/tier2_dpop/proof");
+  // One SSH token per other SSH key type; its key parses, matches `kid` and `alg`, and is the
+  // SSHSIG's key.
+  let types = v.pointer("/ssh_key_types").and_then(Value::as_object).unwrap();
+  for (alg, vector) in types.iter().filter(|(name, _)| *name != "no_user_presence") {
+    let (header, claims, signature) = round_trip::<SshClaims>(&v, &format!("/ssh_key_types/{alg}"));
+    assert_eq!(claims.check_lifetime(), Ok(()), "{alg}");
+    let key: SshPublicKey = vector["public_key"].as_str().unwrap().parse().unwrap();
+    assert_eq!(header.alg().as_str(), alg.as_str());
+    assert_eq!(key.algorithm(), header.alg(), "{alg}");
+    assert_eq!(*header.kid(), Kid::Ssh(key.fingerprint()), "{alg}");
+    assert_eq!(key.fingerprint().to_string(), vector["fingerprint"].as_str().unwrap());
+    assert_eq!(SshSig::parse(&signature).unwrap().public_key(), &key, "{alg}");
+  }
+  assert_eq!(types.len(), 7);
 }
 
 #[test]

@@ -17,6 +17,9 @@ bench = false
 default = []
 # The `ES384+ML-DSA-87` composite for device and sudo keys (section "Algorithms", Extended).
 es384 = ["dep:p384"]
+# SSH tokens and SSH-signed enrollment statements: SSHSIG with every key type of the table
+# "SSH key types and their alg values" (sections "SSH token" and "Enrollment rules").
+ssh = ["dep:ed25519-dalek", "dep:p384", "dep:p521", "dep:rsa", "dep:sha2"]
 # Opening the `epy` claim with HPKE-1 (section "Encrypted payload profile").
 epy = ["dep:hpke"]
 # ML-DSA-87 verification through AWS-LC (`aws-lc-rs`) instead of the pure-Rust `ml-dsa` crate.
@@ -31,6 +34,10 @@ thiserror.workspace = true
 p256.workspace = true
 ml-dsa.workspace = true
 p384 = { workspace = true, optional = true }
+ed25519-dalek = { workspace = true, optional = true }
+p521 = { workspace = true, optional = true }
+rsa = { workspace = true, optional = true, features = ["pkcs1v15"] }
+sha2 = { workspace = true, optional = true, features = ["oid"] }
 hpke = { workspace = true, optional = true }
 
 [target.'cfg(not(any(target_family = "wasm", miri)))'.dependencies]

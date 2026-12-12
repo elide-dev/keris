@@ -3,7 +3,7 @@
 
 use super::{
   Confirmation, DPOP_BOUND_SSH_TOKEN_MAX_LIFETIME, LifetimeError, SSH_TOKEN_MAX_LIFETIME, Subject, check_lifetime,
-  impl_claims, non_empty, opt_confirmation, subject,
+  github_login, impl_claims, non_empty, opt_confirmation, subject,
 };
 use crate::header::JwsHeader;
 use crate::json::{Object, ObjectWriter};
@@ -62,7 +62,7 @@ impl SshClaims {
   }
 
   fn validate(&self) -> Result<(), super::ClaimsError> {
-    non_empty(&self.preferred_username)?;
+    github_login(&self.preferred_username)?;
     non_empty(&self.aud)?;
     non_empty(&self.jti)
   }

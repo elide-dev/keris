@@ -1,8 +1,8 @@
 //! Device token claims (section "Device token", Claims).
 
 use super::{
-  ClaimsError, Confirmation, DEVICE_TOKEN_MAX_LIFETIME, LifetimeError, Subject, check_lifetime, impl_claims, non_empty,
-  opt_confirmation, subject,
+  ClaimsError, Confirmation, DEVICE_TOKEN_MAX_LIFETIME, LifetimeError, Subject, check_lifetime, github_login,
+  impl_claims, non_empty, opt_confirmation, subject,
 };
 use crate::header::JwsHeader;
 use crate::json::{Json, Object, ObjectWriter};
@@ -64,7 +64,7 @@ impl DeviceClaims {
 
   fn validate(&self) -> Result<(), ClaimsError> {
     if let Some(name) = &self.preferred_username {
-      non_empty(name)?;
+      github_login(name)?;
     }
     non_empty(&self.aud)?;
     non_empty(&self.jti)?;

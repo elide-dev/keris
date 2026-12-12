@@ -2,7 +2,7 @@
 
 use super::{
   ACCESS_TOKEN_MAX_LIFETIME, ClaimsError, LifetimeError, Subject, check_lifetime, check_scope, device_kid_confirmation,
-  impl_claims, non_empty, subject,
+  github_login, impl_claims, non_empty, subject,
 };
 use crate::header::JwsHeader;
 use crate::json::{Object, ObjectWriter};
@@ -68,7 +68,7 @@ impl AccessTokenClaims {
   fn validate(&self) -> Result<(), ClaimsError> {
     non_empty(&self.iss)?;
     if let Some(name) = &self.preferred_username {
-      non_empty(name)?;
+      github_login(name)?;
     }
     non_empty(&self.aud)?;
     non_empty(&self.jti)?;

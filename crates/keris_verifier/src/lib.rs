@@ -10,18 +10,24 @@
 //! Verification is in two steps, so key and replay lookups can be asynchronous on the caller's
 //! side:
 //!
-//! 1. Parse: [`DeviceToken::parse`] or [`SudoToken::parse`] checks size, framing, `typ`, `alg`
-//!    and structure, and exposes only the `kid` to look up.
-//! 2. Verify with the [`PinnedKey`], a [`Context`] and, for a sudo token, the [`HttpRequest`].
-//!    The result is [`Unconsumed`]: it hands out only the [`ReplayKey`] to record, and
+//! 1. Parse: [`DeviceToken::parse`], [`SudoToken::parse`], [`EnrollmentStatement::parse`] or
+//!    `SshToken::parse` checks size, framing, `typ`, `alg` and structure, and exposes only what
+//!    the caller needs to look the key up.
+//! 2. Verify with the [`PinnedKey`] (or, for SSH signatures, the `SshAccount`), a [`Context`]
+//!    and, for a sudo token, the [`HttpRequest`]. For single-use tokens the result is
+//!    [`Unconsumed`]: it hands out only the [`ReplayKey`] to record, and
 //!    [`Unconsumed::consumed`] turns it into a [`Verified`] token once the caller reports that
-//!    the `jti` was fresh. Claims are readable only from [`Verified`].
+//!    the `jti` was fresh. Claims are readable only from [`Verified`]. An SSH token needs no
+//!    `jti` record and verifies to [`Verified`] directly.
 //!
 //! Every failure is a [`VerifyError`], for logs; answer the peer with
 //! [`VerifyError::challenge`] only.
 //!
 //! # Features
 //!
+//! - `ssh`: SSH tokens (tier 1) and SSH-signed enrollment statements, with every SSH key type
+//!   the specification allows (`SshToken`, `SshAccount`, `EnrollmentStatement::verify_ssh`).
+//!   Renewals signed by the device key need no feature.
 //! - `es384`: the `ES384+ML-DSA-87` composite (Extended level).
 //! - `aws-lc`: ML-DSA-87 verification through AWS-LC instead of the pure-Rust `ml-dsa` crate,
 //!   on targets that can build it; see [`MlDsaBackend`]. Building AWS-LC needs a C compiler and,
@@ -30,8 +36,13 @@
 
 mod composite;
 mod context;
+mod enrollment;
 mod error;
 mod ml_dsa;
+#[cfg(feature = "ssh")]
+mod ssh;
+#[cfg(feature = "ssh")]
+mod sshsig;
 mod state;
 mod token;
 
@@ -41,11 +52,14 @@ mod epy;
 mod hpke1;
 
 pub use context::{Context, HttpRequest, PinnedKey};
+pub use enrollment::{EnrollmentSigner, EnrollmentStatement};
 #[cfg(feature = "epy")]
 pub use epy::{EpyOpenError, OuterToken, PskEntry, SealedPayload, ServerDecryptionKey};
 pub use error::{Challenge, VerifyError};
 pub use keris_core::{Compact, DeviceSecret, FramingError, MAX_TOKEN_BYTES, TokenType};
 pub use ml_dsa::MlDsaBackend;
+#[cfg(feature = "ssh")]
+pub use ssh::{SshAccount, SshToken};
 pub use state::{ReplayKey, Unconsumed, Verified};
 pub use token::{CompositeToken, DeviceToken, SudoToken};
 

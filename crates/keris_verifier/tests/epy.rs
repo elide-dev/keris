@@ -153,6 +153,10 @@ fn opens_the_independently_sealed_vector() {
 /// The whole path: verify the outer device token, record its `jti`, then open its `epy` with
 /// the values of the verified token.
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "ML-DSA under Miri takes minutes per verification; the path runs natively and on WASM"
+)]
 fn opens_the_epy_of_a_verified_device_token() {
   use keris_core::{CompositePublicKey, KeyRole};
   use keris_verifier::{Context, DeviceToken, PinnedKey};
@@ -183,6 +187,10 @@ fn opens_the_epy_of_a_verified_device_token() {
 }
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "HPKE under Miri takes minutes per open; `opens_the_independently_sealed_vector` keeps an opening path there"
+)]
 fn rejects_wrong_keys_and_bindings() {
   let f = fixture();
   let epy = text(&f.v, "/epy");
@@ -232,6 +240,10 @@ fn rejects_wrong_keys_and_bindings() {
 }
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "HPKE under Miri takes minutes per open; `opens_the_independently_sealed_vector` keeps an opening path there"
+)]
 fn the_psk_id_is_bound_into_the_key_schedule() {
   let f = fixture();
   let header = f.header();
@@ -247,6 +259,10 @@ fn the_psk_id_is_bound_into_the_key_schedule() {
 }
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "HPKE under Miri takes minutes per open; `opens_the_independently_sealed_vector` keeps an opening path there"
+)]
 fn rejects_tampering() {
   let f = fixture();
   let epy = text(&f.v, "/epy").to_owned();
@@ -291,6 +307,10 @@ fn rejects_tampering() {
 }
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "HPKE under Miri takes minutes per open; `opens_the_independently_sealed_vector` keeps an opening path there"
+)]
 fn checks_the_plaintext() {
   let f = fixture();
   let header = f.header();
@@ -319,6 +339,10 @@ fn checks_the_plaintext() {
 }
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "HPKE under Miri takes minutes per open; `opens_the_independently_sealed_vector` keeps an opening path there"
+)]
 fn rejects_base_mode() {
   let f = fixture();
   let header = f.header();

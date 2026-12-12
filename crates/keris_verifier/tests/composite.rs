@@ -1,9 +1,14 @@
 //! Device and sudo tokens against the committed vectors and the software test keys, through
 //! every ML-DSA backend in this build: each vector verifies, and each mutation fails with the
 //! error the specification's check order gives.
+//!
+//! Under Miri one ML-DSA-87 operation (key derivation or verification) takes minutes, so only
+//! the tests that stay cheap run there: one full verification of the device vector, with the
+//! public key parsed rather than derived, and the checks that reject before any signature.
+//! Every test runs natively and on WASM.
 
 use keris_core::claims::{DeviceClaims, SudoClaims};
-use keris_core::{KeyRole, Subject, TokenType, base64url};
+use keris_core::{CompositePublicKey, KeyRole, Subject, TokenType, base64url};
 use keris_minter::software::SoftwareCompositeKey;
 use keris_minter::{CompositeSigner, DeviceTokenBuilder, Jti, SudoTokenBuilder};
 use keris_verifier::{
@@ -43,9 +48,20 @@ mod support {
     Subject::github(171_284).unwrap()
   }
 
-  pub(super) fn pin(key: &SoftwareCompositeKey) -> PinnedKey<'_> {
+  /// The vector's public key for `role`, parsed from the enrollment statement: cheaper than
+  /// deriving the software key, which matters under Miri.
+  pub(super) fn public(role: KeyRole) -> CompositePublicKey {
+    let name = match role {
+      KeyRole::Device => "dk",
+      KeyRole::Sudo => "sk",
+    };
+    let json = vectors()["enrollment_statement"]["payload"]["keys"][name].to_string();
+    CompositePublicKey::from_json(json.as_bytes()).unwrap()
+  }
+
+  pub(super) fn pin(key: &CompositePublicKey) -> PinnedKey<'_> {
     PinnedKey {
-      key: key.public_key(),
+      key,
       sub: sub(),
       expires_at: IAT + 86_400,
       revoked: false,
@@ -135,6 +151,7 @@ fn contexts(now: u64, audience: &str) -> Vec<Context<'_>> {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
 fn every_device_vector_verifies_with_every_backend() {
   let device_key = key(KeyRole::Device);
   for (pointer, aud) in [
@@ -144,7 +161,7 @@ fn every_device_vector_verifies_with_every_backend() {
   ] {
     let token = token(pointer);
     for context in contexts(IAT, aud) {
-      let verified = device(&token, &pin(&device_key), &context).unwrap();
+      let verified = device(&token, &pin(device_key.public_key()), &context).unwrap();
       assert_eq!(verified.claims().aud, aud);
       assert_eq!(verified.header().kid().to_string(), device_key.kid().to_string());
     }
@@ -152,18 +169,25 @@ fn every_device_vector_verifies_with_every_backend() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
 fn the_sudo_vector_verifies_with_its_request() {
   let sudo_key = key(KeyRole::Sudo);
   let token = token("/tier4_sudo_token/token");
   for context in contexts(IAT, ADMIN) {
-    let verified = sudo(&token, &pin(&sudo_key), &context, &request("POST", PURGE, Some(BODY))).unwrap();
+    let verified = sudo(
+      &token,
+      &pin(sudo_key.public_key()),
+      &context,
+      &request("POST", PURGE, Some(BODY)),
+    )
+    .unwrap();
     assert_eq!(verified.claims().jti, "e78b7901d00e1d34529b4b6e74ce4f17");
   }
 }
 
 #[test]
 fn the_jti_must_be_recorded_before_the_claims_are_readable() {
-  let device_key = key(KeyRole::Device);
+  let device_key = public(KeyRole::Device);
   let token = token("/tier3_device_token/token");
   let context = Context::new(IAT, CACHE);
   let unconsumed = DeviceToken::parse(&token)
@@ -183,12 +207,13 @@ fn the_jti_must_be_recorded_before_the_claims_are_readable() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
 fn the_clock_allows_sixty_seconds_of_skew_and_no_more() {
   let device_key = key(KeyRole::Device);
   let token = token("/tier3_device_token/token");
   let exp = 1_797_019_800;
   for (now, ok) in [(exp + 60, true), (exp + 61, false), (IAT - 60, true), (IAT - 61, false)] {
-    let result = device(&token, &pin(&device_key), &Context::new(now, CACHE));
+    let result = device(&token, &pin(device_key.public_key()), &Context::new(now, CACHE));
     assert_eq!(result.err(), (!ok).then_some(VerifyError::Time), "{now}");
   }
   // A lifetime over 600 seconds, signed properly, is refused at any time.
@@ -198,12 +223,13 @@ fn the_clock_allows_sixty_seconds_of_skew_and_no_more() {
     &device_key,
   );
   assert_eq!(
-    device(&long, &pin(&device_key), &Context::new(IAT, CACHE)).err(),
+    device(&long, &pin(device_key.public_key()), &Context::new(IAT, CACHE)).err(),
     Some(VerifyError::Time)
   );
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
 fn the_audience_is_compared_byte_for_byte() {
   let device_key = key(KeyRole::Device);
   let token = token("/tier3_device_token/token");
@@ -213,12 +239,13 @@ fn the_audience_is_compared_byte_for_byte() {
     "https://cache.elide.cloud:443",
     "",
   ] {
-    let result = device(&token, &pin(&device_key), &Context::new(IAT, audience));
+    let result = device(&token, &pin(device_key.public_key()), &Context::new(IAT, audience));
     assert_eq!(result.err(), Some(VerifyError::Audience), "{audience}");
   }
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
 fn the_pin_must_be_the_live_key_for_the_subject() {
   let device_key = key(KeyRole::Device);
   let sudo_key = key(KeyRole::Sudo);
@@ -226,19 +253,19 @@ fn the_pin_must_be_the_live_key_for_the_subject() {
   let context = Context::new(IAT, CACHE);
   let expired = PinnedKey {
     expires_at: IAT,
-    ..pin(&device_key)
+    ..pin(device_key.public_key())
   };
   let revoked = PinnedKey {
     revoked: true,
-    ..pin(&device_key)
+    ..pin(device_key.public_key())
   };
-  let other_key = pin(&sudo_key);
+  let other_key = pin(sudo_key.public_key());
   for pin in [expired, revoked, other_key] {
     assert_eq!(device(&token, &pin, &context).err(), Some(VerifyError::UnknownKey));
   }
   let other_account = PinnedKey {
     sub: Subject::github(1).unwrap(),
-    ..pin(&device_key)
+    ..pin(device_key.public_key())
   };
   assert_eq!(
     device(&token, &other_account, &context).err(),
@@ -247,6 +274,7 @@ fn the_pin_must_be_the_live_key_for_the_subject() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
 fn both_signature_halves_must_verify() {
   let device_key = key(KeyRole::Device);
   let token = token("/tier3_device_token/token");
@@ -269,7 +297,7 @@ fn both_signature_halves_must_verify() {
     let bad = with_signature(&token, mutate);
     for context in contexts(IAT, CACHE) {
       assert_eq!(
-        device(&bad, &pin(&device_key), &context).err(),
+        device(&bad, &pin(device_key.public_key()), &context).err(),
         Some(VerifyError::Signature),
         "{name}"
       );
@@ -279,13 +307,14 @@ fn both_signature_halves_must_verify() {
   for keep in [0..64, 64..64 + 4627] {
     let bad = with_signature(&token, |s| *s = s[keep.clone()].to_vec());
     assert_eq!(
-      device(&bad, &pin(&device_key), &Context::new(IAT, CACHE)).err(),
+      device(&bad, &pin(device_key.public_key()), &Context::new(IAT, CACHE)).err(),
       Some(VerifyError::Signature)
     );
   }
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
 fn a_high_s_ecdsa_signature_is_accepted() {
   use p256::ecdsa::Signature;
   let device_key = key(KeyRole::Device);
@@ -299,11 +328,12 @@ fn a_high_s_ecdsa_signature_is_accepted() {
   });
   assert_ne!(flipped, token);
   for context in contexts(IAT, CACHE) {
-    assert!(device(&flipped, &pin(&device_key), &context).is_ok());
+    assert!(device(&flipped, &pin(device_key.public_key()), &context).is_ok());
   }
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
 fn header_and_payload_edits_are_refused() {
   let device_key = key(KeyRole::Device);
   let token = token("/tier3_device_token/token");
@@ -324,24 +354,29 @@ fn header_and_payload_edits_are_refused() {
     (1, "a8a8a9cc", "a8a8a9cd", VerifyError::Signature),
   ] {
     let bad = with_segment(&token, index, from, to);
-    assert_eq!(device(&bad, &pin(&device_key), &context).err(), Some(error), "{to}");
+    assert_eq!(
+      device(&bad, &pin(device_key.public_key()), &context).err(),
+      Some(error),
+      "{to}"
+    );
   }
   assert_eq!(
-    device("a.b", &pin(&device_key), &context).err(),
+    device("a.b", &pin(device_key.public_key()), &context).err(),
     Some(VerifyError::Malformed)
   );
   let huge = format!("{}.{}.{}", "e".repeat(5000), "e".repeat(5000), "e".repeat(5000));
   assert_eq!(
-    device(&huge, &pin(&device_key), &context).err(),
+    device(&huge, &pin(device_key.public_key()), &context).err(),
     Some(VerifyError::TooLarge)
   );
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
 fn the_ml_dsa_context_separates_token_types() {
   let device_key = key(KeyRole::Device);
   let honest = mint_device(CACHE, IAT);
-  assert!(device(&honest, &pin(&device_key), &Context::new(IAT, CACHE)).is_ok());
+  assert!(device(&honest, &pin(device_key.public_key()), &Context::new(IAT, CACHE)).is_ok());
   for context_string in [
     TokenType::Sudo.ml_dsa_context(),
     b"",
@@ -350,7 +385,7 @@ fn the_ml_dsa_context_separates_token_types() {
     let bad = resign_with_context(&honest, &device_key, context_string);
     for context in contexts(IAT, CACHE) {
       assert_eq!(
-        device(&bad, &pin(&device_key), &context).err(),
+        device(&bad, &pin(device_key.public_key()), &context).err(),
         Some(VerifyError::Signature)
       );
     }
@@ -358,6 +393,7 @@ fn the_ml_dsa_context_separates_token_types() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
 fn a_bound_token_is_refused_on_the_unbound_path() {
   let device_key = key(KeyRole::Device);
   let token = token("/mtls/bound_device_token/token");
@@ -365,11 +401,12 @@ fn a_bound_token_is_refused_on_the_unbound_path() {
     .as_str()
     .unwrap()
     .to_owned();
-  let result = device(&token, &pin(&device_key), &Context::new(IAT, &aud));
+  let result = device(&token, &pin(device_key.public_key()), &Context::new(IAT, &aud));
   assert_eq!(result.err(), Some(VerifyError::Binding));
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
 fn a_sudo_token_must_match_its_request() {
   let sudo_key = key(KeyRole::Sudo);
   let token = token("/tier4_sudo_token/token");
@@ -411,7 +448,7 @@ fn a_sudo_token_must_match_its_request() {
     ),
   ] {
     assert_eq!(
-      sudo(&token, &pin(&sudo_key), &context, &request).err(),
+      sudo(&token, &pin(sudo_key.public_key()), &context, &request).err(),
       Some(VerifyError::Request),
       "{name}"
     );
@@ -423,7 +460,7 @@ fn a_sudo_token_must_match_its_request() {
     let token = unsigned.sign_with(&sudo_key).unwrap();
     let request = request("GET", "https://admin.elide.cloud/v1/x?y=1", None);
     assert_eq!(
-      sudo(&token, &pin(&sudo_key), &context, &request).err(),
+      sudo(&token, &pin(sudo_key.public_key()), &context, &request).err(),
       Some(VerifyError::Request)
     );
   }
@@ -433,7 +470,15 @@ fn a_sudo_token_must_match_its_request() {
     .unwrap()
     .sign_with(&sudo_key)
     .unwrap();
-  assert!(sudo(&bodiless, &pin(&sudo_key), &context, &request("DELETE", PURGE, None)).is_ok());
+  assert!(
+    sudo(
+      &bodiless,
+      &pin(sudo_key.public_key()),
+      &context,
+      &request("DELETE", PURGE, None)
+    )
+    .is_ok()
+  );
   // The exchange form is not a direct request.
   let exchange = SudoTokenBuilder::exchange(
     sub(),
@@ -449,7 +494,7 @@ fn a_sudo_token_must_match_its_request() {
   let exchange_context = Context::new(IAT, "https://auth.elide.cloud/token");
   let result = sudo(
     &exchange,
-    &pin(&sudo_key),
+    &pin(sudo_key.public_key()),
     &exchange_context,
     &request("POST", PURGE, None),
   );
@@ -458,8 +503,8 @@ fn a_sudo_token_must_match_its_request() {
 
 #[test]
 fn device_and_sudo_tokens_do_not_stand_in_for_each_other() {
-  let device_key = key(KeyRole::Device);
-  let sudo_key = key(KeyRole::Sudo);
+  let device_key = public(KeyRole::Device);
+  let sudo_key = public(KeyRole::Sudo);
   let device_token = token("/tier3_device_token/token");
   let sudo_token = token("/tier4_sudo_token/token");
   assert_eq!(SudoToken::parse(&device_token).err(), Some(VerifyError::TypeMismatch));
@@ -478,6 +523,7 @@ fn device_and_sudo_tokens_do_not_stand_in_for_each_other() {
 /// The P-384 composite, with a test P-384 key and the vector device key's ML-DSA half. Without
 /// the `es384` feature the algorithm is refused.
 #[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
 fn es384_tokens_verify_only_with_the_feature() {
   use keris_core::{Algorithm, CompositePublicKey, Curve, EcPublicJwk};
   use p384::ecdsa::signature::Signer as _;
@@ -495,7 +541,7 @@ fn es384_tokens_verify_only_with_the_feature() {
   let token = unsigned.finish(&ecdsa.to_bytes(), &ml_dsa[64..]).unwrap();
   let pin = PinnedKey {
     key: &public,
-    ..pin(&device_key)
+    ..pin(device_key.public_key())
   };
   for context in contexts(IAT, CACHE) {
     let result = device(&token, &pin, &context);
@@ -545,23 +591,25 @@ proptest! {
 
   /// Every backend reaches the same verdict on any single-byte change to the signature.
   #[test]
+  #[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
   fn the_backends_agree_on_mutated_signatures(position in 0usize..(64 + 4627), xor in 1u8..=255) {
     let device_key = key(KeyRole::Device);
     let token = with_signature(&token("/tier3_device_token/token"), |s| s[position] ^= xor);
     let verdicts: Vec<_> = contexts(IAT, CACHE)
       .iter()
-      .map(|context| device(&token, &pin(&device_key), context).err())
+      .map(|context| device(&token, &pin(device_key.public_key()), context).err())
       .collect();
     prop_assert!(verdicts.iter().all(|verdict| *verdict == Some(VerifyError::Signature)), "{verdicts:?}");
   }
 
   /// Freshly minted tokens at any time verify at that time with every backend.
   #[test]
+  #[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
   fn minted_device_tokens_verify(iat in IAT..IAT + 86_000) {
     let device_key = key(KeyRole::Device);
     let token = mint_device(CACHE, iat);
     for context in contexts(iat, CACHE) {
-      prop_assert!(device(&token, &pin(&device_key), &context).is_ok());
+      prop_assert!(device(&token, &pin(device_key.public_key()), &context).is_ok());
     }
   }
 }

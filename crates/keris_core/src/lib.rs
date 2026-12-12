@@ -61,8 +61,8 @@ pub use header::{DpopHeader, HeaderError, JwsHeader, ProtectedHeader};
 pub use jwk::{CompositePublicKey, Curve, EcPublicJwk, KeyError, MlDsa87PublicJwk};
 pub use kid::{CompositeKeyId, KeyRole, Kid, KidError, MAX_SERVER_KID_LEN, ServerKeyId, SshFingerprint};
 pub use sshsig::{
-  ENROLL_NAMESPACE, HASH_ALGORITHM, JWT_NAMESPACE, MIN_RSA_BITS, Namespace, SshPublicKey, SshSig, SshSignature,
-  SshsigError, signed_data,
+  ENROLL_NAMESPACE, HASH_ALGORITHM, JWT_NAMESPACE, MAX_RSA_BITS, MIN_RSA_BITS, Namespace, SshPublicKey, SshSig,
+  SshSignature, SshsigError, signed_data,
 };
 pub use token::{DecodeError, Unverified, decode_unverified, peek_type};
 pub use typ::{TokenType, UnknownTokenType};

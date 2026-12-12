@@ -264,5 +264,153 @@
     },
     "jose_hpke_a3_plaintext": "You can trust us to stick with you through thick and thin-to the bitter end. And you can trust us to keep any secret of yours-closer than you keep it yourself. But you cannot trust us to let you face trouble alone, and go off without a word. We are your friends, Frodo.",
     "enrollment_response": "{\"sub\":\"github:171284\",\"preferred_username\":\"sgammon\",\"dk\":\"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg\",\"sk\":\"sk:melX--GU1RhCBKqF7mIhFLBBI10YOzZvHWur4NmD_No\",\"expires_at\":1804795740,\"psk_id\":\"n9n6igTrfFuGn2lDUiHL0Q\",\"psk\":\"SQwRrHi5zqgw-zkKcNBqiingnpuix_JMdCsXk2ea7Tw\"}"
+  },
+  "ssh_key_types": {
+    "SSHSIG-ECDSA-P256": {
+      "public_key": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBBIUUhMQfWyj4Uwv7iDocUpG73zn2gjLFQlKxoFaJdWtEnS9+g2DSBurubFnzRNEFvm33QJFclPm/q1hAvd35JY= test-vector@elide.cloud",
+      "fingerprint": "SHA256:4rgyTCqMEOWI6TuxfBJCvdHmdEZJ76xwGR7Op3pxgNE",
+      "header": {
+        "typ": "vnd.elide.cloud#ssh+jwt",
+        "alg": "SSHSIG-ECDSA-P256",
+        "kid": "SHA256:4rgyTCqMEOWI6TuxfBJCvdHmdEZJ76xwGR7Op3pxgNE"
+      },
+      "payload": {
+        "sub": "github:171284",
+        "preferred_username": "sgammon",
+        "aud": "https://api.elide.cloud",
+        "iat": 1797019740,
+        "exp": 1797020340,
+        "jti": "e416c0ca834fda23736ef010999dd503"
+      },
+      "token": "eyJ0eXAiOiJ2bmQuZWxpZGUuY2xvdWQjc3NoK2p3dCIsImFsZyI6IlNTSFNJRy1FQ0RTQS1QMjU2Iiwia2lkIjoiU0hBMjU2OjRyZ3lUQ3FNRU9XSTZUdXhmQkpDdmRIbWRFWko3Nnh3R1I3T3AzcHhnTkUifQ.eyJzdWIiOiJnaXRodWI6MTcxMjg0IiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2dhbW1vbiIsImF1ZCI6Imh0dHBzOi8vYXBpLmVsaWRlLmNsb3VkIiwiaWF0IjoxNzk3MDE5NzQwLCJleHAiOjE3OTcwMjAzNDAsImp0aSI6ImU0MTZjMGNhODM0ZmRhMjM3MzZlZjAxMDk5OWRkNTAzIn0.U1NIU0lHAAAAAQAAAGgAAAATZWNkc2Etc2hhMi1uaXN0cDI1NgAAAAhuaXN0cDI1NgAAAEEEEhRSExB9bKPhTC_uIOhxSkbvfOfaCMsVCUrGgVol1a0SdL36DYNIG6u5sWfNE0QW-bfdAkVyU-b-rWEC93fklgAAAA9qd3RAZWxpZGUuY2xvdWQAAAAAAAAABnNoYTUxMgAAAGUAAAATZWNkc2Etc2hhMi1uaXN0cDI1NgAAAEoAAAAhAL6T-32fsK8H6gh50qnIQNRUwlHgwXf_qBdJUIoz0nleAAAAIQDu1o_q13dBR_QgMCtUsinAU4b5ATmOIDQgYUfx3Osstg"
+    },
+    "SSHSIG-ECDSA-P384": {
+      "public_key": "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBI4P05/RNZAH491ddgNXQsIE9bunEhkH2pMp457NEhzrAg9oAbZLPq+0MTeEuEjBLzm7ltfGXbgm+QEB3S5eEDORZdqmWQTyLW2TnObH+BS20Du42ITHleqfZ/BRsoCENw== test-vector@elide.cloud",
+      "fingerprint": "SHA256:XEFeR8vuVT6odKf21LiQudKPl/v17J3I6ooeYyKVqaY",
+      "header": {
+        "typ": "vnd.elide.cloud#ssh+jwt",
+        "alg": "SSHSIG-ECDSA-P384",
+        "kid": "SHA256:XEFeR8vuVT6odKf21LiQudKPl/v17J3I6ooeYyKVqaY"
+      },
+      "payload": {
+        "sub": "github:171284",
+        "preferred_username": "sgammon",
+        "aud": "https://api.elide.cloud",
+        "iat": 1797019740,
+        "exp": 1797020340,
+        "jti": "35aa5af0d21ad7debb96cc2bdff9587d"
+      },
+      "token": "eyJ0eXAiOiJ2bmQuZWxpZGUuY2xvdWQjc3NoK2p3dCIsImFsZyI6IlNTSFNJRy1FQ0RTQS1QMzg0Iiwia2lkIjoiU0hBMjU2OlhFRmVSOHZ1VlQ2b2RLZjIxTGlRdWRLUGwvdjE3SjNJNm9vZVl5S1ZxYVkifQ.eyJzdWIiOiJnaXRodWI6MTcxMjg0IiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2dhbW1vbiIsImF1ZCI6Imh0dHBzOi8vYXBpLmVsaWRlLmNsb3VkIiwiaWF0IjoxNzk3MDE5NzQwLCJleHAiOjE3OTcwMjAzNDAsImp0aSI6IjM1YWE1YWYwZDIxYWQ3ZGViYjk2Y2MyYmRmZjk1ODdkIn0.U1NIU0lHAAAAAQAAAIgAAAATZWNkc2Etc2hhMi1uaXN0cDM4NAAAAAhuaXN0cDM4NAAAAGEEjg_Tn9E1kAfj3V12A1dCwgT1u6cSGQfakynjns0SHOsCD2gBtks-r7QxN4S4SMEvObuW18ZduCb5AQHdLl4QM5Fl2qZZBPItbZOc5sf4FLbQO7jYhMeV6p9n8FGygIQ3AAAAD2p3dEBlbGlkZS5jbG91ZAAAAAAAAAAGc2hhNTEyAAAAhQAAABNlY2RzYS1zaGEyLW5pc3RwMzg0AAAAagAAADEAl452ZN-RK_EvCPHCsggWKoWS4DBllsTXBabxl0OEvhF-TqievaXSCzg3N-ePkTaSAAAAMQCOK359mQSy7bhhAKAmqLSqnllVnwM5vgGiGdIDEvxyrIxAgKIkuERdwD0Zn_uLMmw"
+    },
+    "SSHSIG-ECDSA-P521": {
+      "public_key": "ecdsa-sha2-nistp521 AAAAE2VjZHNhLXNoYTItbmlzdHA1MjEAAAAIbmlzdHA1MjEAAACFBABoJYJEV6dPG41W2jb1TI762BmURpwnkDZ+3m2UdfhfXjlSnzYHPQzP4I2WU8wTViUqPIUX4mFZQXkm+kZDTNolIwCOErZLv7NRZZ/SdP6c9WF+9ID5uVZ1/VYjS7+g/r7UAARs3hCFpxPZFtXlw/FGYKEW7ct5fjUcnO7x7QXvm+NU/Q== test-vector@elide.cloud",
+      "fingerprint": "SHA256:7LXFPpsNdmi5ERGudtb5JGaNNyEKUXGccePf6vrlkIo",
+      "header": {
+        "typ": "vnd.elide.cloud#ssh+jwt",
+        "alg": "SSHSIG-ECDSA-P521",
+        "kid": "SHA256:7LXFPpsNdmi5ERGudtb5JGaNNyEKUXGccePf6vrlkIo"
+      },
+      "payload": {
+        "sub": "github:171284",
+        "preferred_username": "sgammon",
+        "aud": "https://api.elide.cloud",
+        "iat": 1797019740,
+        "exp": 1797020340,
+        "jti": "dc83e91bb1bb85b6d94a99bc6a74861a"
+      },
+      "token": "eyJ0eXAiOiJ2bmQuZWxpZGUuY2xvdWQjc3NoK2p3dCIsImFsZyI6IlNTSFNJRy1FQ0RTQS1QNTIxIiwia2lkIjoiU0hBMjU2OjdMWEZQcHNOZG1pNUVSR3VkdGI1SkdhTk55RUtVWEdjY2VQZjZ2cmxrSW8ifQ.eyJzdWIiOiJnaXRodWI6MTcxMjg0IiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2dhbW1vbiIsImF1ZCI6Imh0dHBzOi8vYXBpLmVsaWRlLmNsb3VkIiwiaWF0IjoxNzk3MDE5NzQwLCJleHAiOjE3OTcwMjAzNDAsImp0aSI6ImRjODNlOTFiYjFiYjg1YjZkOTRhOTliYzZhNzQ4NjFhIn0.U1NIU0lHAAAAAQAAAKwAAAATZWNkc2Etc2hhMi1uaXN0cDUyMQAAAAhuaXN0cDUyMQAAAIUEAGglgkRXp08bjVbaNvVMjvrYGZRGnCeQNn7ebZR1-F9eOVKfNgc9DM_gjZZTzBNWJSo8hRfiYVlBeSb6RkNM2iUjAI4Stku_s1Fln9J0_pz1YX70gPm5VnX9ViNLv6D-vtQABGzeEIWnE9kW1eXD8UZgoRbty3l-NRyc7vHtBe-b41T9AAAAD2p3dEBlbGlkZS5jbG91ZAAAAAAAAAAGc2hhNTEyAAAApwAAABNlY2RzYS1zaGEyLW5pc3RwNTIxAAAAjAAAAEIBNDz8j47dXnDnSTax8XjV5990Fq5QMEZHgvqx8QfDRwgocY3JyrqmQD7aBzKM9UMwnnxS0QTtx3SQCvjSWuf2UUkAAABCAT34IiStWfTA7OK26_CXac7A7iwY-OFzCYctcKGY3DYCHBnCW6Ry5wmGPy1lpQ7hd1BQwx-JJaEuEg3fWKv63mtC"
+    },
+    "SSHSIG-SK-ED25519": {
+      "public_key": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAINrwTnZeLBdWiWEa12Kk1EQOez/z+/4p8foUGxdIWkb1AAAABHNzaDo= test-vector@elide.cloud",
+      "fingerprint": "SHA256:cWikai/dcmhV7/qEJ7crQcAZnBeVQN5oKrx/1elk+jc",
+      "header": {
+        "typ": "vnd.elide.cloud#ssh+jwt",
+        "alg": "SSHSIG-SK-ED25519",
+        "kid": "SHA256:cWikai/dcmhV7/qEJ7crQcAZnBeVQN5oKrx/1elk+jc"
+      },
+      "payload": {
+        "sub": "github:171284",
+        "preferred_username": "sgammon",
+        "aud": "https://api.elide.cloud",
+        "iat": 1797019740,
+        "exp": 1797020340,
+        "jti": "0798bbd00eb34cd8f9868423fab6ccb9"
+      },
+      "token": "eyJ0eXAiOiJ2bmQuZWxpZGUuY2xvdWQjc3NoK2p3dCIsImFsZyI6IlNTSFNJRy1TSy1FRDI1NTE5Iiwia2lkIjoiU0hBMjU2OmNXaWthaS9kY21oVjcvcUVKN2NyUWNBWm5CZVZRTjVvS3J4LzFlbGsramMifQ.eyJzdWIiOiJnaXRodWI6MTcxMjg0IiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2dhbW1vbiIsImF1ZCI6Imh0dHBzOi8vYXBpLmVsaWRlLmNsb3VkIiwiaWF0IjoxNzk3MDE5NzQwLCJleHAiOjE3OTcwMjAzNDAsImp0aSI6IjA3OThiYmQwMGViMzRjZDhmOTg2ODQyM2ZhYjZjY2I5In0.U1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAg2vBOdl4sF1aJYRrXYqTURA57P_P7_inx-hQbF0haRvUAAAAEc3NoOgAAAA9qd3RAZWxpZGUuY2xvdWQAAAAAAAAABnNoYTUxMgAAAGcAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAABA30Pk482p_Xu45xVaTo4cOQ_GSRU5rlo14zJP-dqQsO5hmkb5eXhur26vetJNQY20twT5_KYKY2FtN0Z2OaVdDwEAAAAH"
+    },
+    "SSHSIG-SK-ECDSA-P256": {
+      "public_key": "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBD7TDnbabb7ipcvhuJINpFkBhHeUnE4/DSb+DzZwBLHwZHvAg9DEtb+Wypa8jLUlJpZfvicyYoR7MrEKbm8WSfsAAAAEc3NoOg== test-vector@elide.cloud",
+      "fingerprint": "SHA256:rHzPRFHiKXeM2lLAOwMIkWo/J2Cd89vZ35IzF/v5Fmw",
+      "header": {
+        "typ": "vnd.elide.cloud#ssh+jwt",
+        "alg": "SSHSIG-SK-ECDSA-P256",
+        "kid": "SHA256:rHzPRFHiKXeM2lLAOwMIkWo/J2Cd89vZ35IzF/v5Fmw"
+      },
+      "payload": {
+        "sub": "github:171284",
+        "preferred_username": "sgammon",
+        "aud": "https://api.elide.cloud",
+        "iat": 1797019740,
+        "exp": 1797020340,
+        "jti": "0edc647642c8027b5db0b2dc5bbfb4ff"
+      },
+      "token": "eyJ0eXAiOiJ2bmQuZWxpZGUuY2xvdWQjc3NoK2p3dCIsImFsZyI6IlNTSFNJRy1TSy1FQ0RTQS1QMjU2Iiwia2lkIjoiU0hBMjU2OnJIelBSRkhpS1hlTTJsTEFPd01Ja1dvL0oyQ2Q4OXZaMzVJekYvdjVGbXcifQ.eyJzdWIiOiJnaXRodWI6MTcxMjg0IiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2dhbW1vbiIsImF1ZCI6Imh0dHBzOi8vYXBpLmVsaWRlLmNsb3VkIiwiaWF0IjoxNzk3MDE5NzQwLCJleHAiOjE3OTcwMjAzNDAsImp0aSI6IjBlZGM2NDc2NDJjODAyN2I1ZGIwYjJkYzViYmZiNGZmIn0.U1NIU0lHAAAAAQAAAH8AAAAic2stZWNkc2Etc2hhMi1uaXN0cDI1NkBvcGVuc3NoLmNvbQAAAAhuaXN0cDI1NgAAAEEEPtMOdtptvuKly-G4kg2kWQGEd5ScTj8NJv4PNnAEsfBke8CD0MS1v5bKlryMtSUmll--JzJihHsysQpubxZJ-wAAAARzc2g6AAAAD2p3dEBlbGlkZS5jbG91ZAAAAAAAAAAGc2hhNTEyAAAAeAAAACJzay1lY2RzYS1zaGEyLW5pc3RwMjU2QG9wZW5zc2guY29tAAAASQAAACEAtRXP-uZmYmtJrs-UD34yAc9KQ_rjrJWwWCVlb8xvN10AAAAgYxJq95MticJivFdw2LOOtQ-JS_dop1C-7yqPlpBuNnEBAAAABw"
+    },
+    "SSHSIG-RSA-SHA512": {
+      "public_key": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCtw2tj2PXd0WzPPoUzzclah8/yUApNAoPcwXuBeCOGel/tJ87zZgfqyciUYkfFV7hAvDSOAHDDjfV5eKlQb0H0L2Om3jOVjZWKgOfa3s5Kc2yy0mL9jYARt+d1F/nVpCkitWdUwHfsUT0TfmoL+UoiQTryzoUGXhhmeYerNKUvBl5o6rw0niIGmvz3LCbMdxk5QR0ZpOp7fy2pjyKOiqFSckgAsZOj5whEuhQJmsfibKo32+A2fLPQgRBlL+rYMCEHa5jrsf/LFoSXAlfBQ+41NDLiUm1Cx34j720vyRW4tx48ydLYG2utelC+wskHvCn9nMeg1xx9YymEVE5Fy5asdJoqSYUCJx00lZq1XAUu3bFf5MC6Xas7YH5SvWxB3bVCth15yFfFt5ljlTIJ2mFfDogdKfFGt3CFysyyTGrpVmIk2w48VfNxrKtU2U2jXolkKjMLsphs9MdsBvHwQQBhYxKHuHQAJkQG1SpYA1cP3ZEXe9t+MtyFyejYbWunGkk= test-vector@elide.cloud",
+      "fingerprint": "SHA256:vvFmgW7EkC7gl7G229ib6okrJRU2cEDZORyg0pgqrIw",
+      "header": {
+        "typ": "vnd.elide.cloud#ssh+jwt",
+        "alg": "SSHSIG-RSA-SHA512",
+        "kid": "SHA256:vvFmgW7EkC7gl7G229ib6okrJRU2cEDZORyg0pgqrIw"
+      },
+      "payload": {
+        "sub": "github:171284",
+        "preferred_username": "sgammon",
+        "aud": "https://api.elide.cloud",
+        "iat": 1797019740,
+        "exp": 1797020340,
+        "jti": "e144bdcf7b536fb532c01b9e380b62d0"
+      },
+      "token": "eyJ0eXAiOiJ2bmQuZWxpZGUuY2xvdWQjc3NoK2p3dCIsImFsZyI6IlNTSFNJRy1SU0EtU0hBNTEyIiwia2lkIjoiU0hBMjU2OnZ2Rm1nVzdFa0M3Z2w3RzIyOWliNm9rckpSVTJjRURaT1J5ZzBwZ3FySXcifQ.eyJzdWIiOiJnaXRodWI6MTcxMjg0IiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2dhbW1vbiIsImF1ZCI6Imh0dHBzOi8vYXBpLmVsaWRlLmNsb3VkIiwiaWF0IjoxNzk3MDE5NzQwLCJleHAiOjE3OTcwMjAzNDAsImp0aSI6ImUxNDRiZGNmN2I1MzZmYjUzMmMwMWI5ZTM4MGI2MmQwIn0.U1NIU0lHAAAAAQAAAZcAAAAHc3NoLXJzYQAAAAMBAAEAAAGBAK3Da2PY9d3RbM8-hTPNyVqHz_JQCk0Cg9zBe4F4I4Z6X-0nzvNmB-rJyJRiR8VXuEC8NI4AcMON9Xl4qVBvQfQvY6beM5WNlYqA59rezkpzbLLSYv2NgBG353UX-dWkKSK1Z1TAd-xRPRN-agv5SiJBOvLOhQZeGGZ5h6s0pS8GXmjqvDSeIgaa_PcsJsx3GTlBHRmk6nt_LamPIo6KoVJySACxk6PnCES6FAmax-Jsqjfb4DZ8s9CBEGUv6tgwIQdrmOux_8sWhJcCV8FD7jU0MuJSbULHfiPvbS_JFbi3HjzJ0tgba616UL7CyQe8Kf2cx6DXHH1jKYRUTkXLlqx0mipJhQInHTSVmrVcBS7dsV_kwLpdqztgflK9bEHdtUK2HXnIV8W3mWOVMgnaYV8OiB0p8Ua3cIXKzLJMaulWYiTbDjxV83Gsq1TZTaNeiWQqMwuymGz0x2wG8fBBAGFjEoe4dAAmRAbVKlgDVw_dkRd7234y3IXJ6Nhta6caSQAAAA9qd3RAZWxpZGUuY2xvdWQAAAAAAAAABnNoYTUxMgAAAZQAAAAMcnNhLXNoYTItNTEyAAABgAxaQXuUw-fGuZjRsvzetN8daZX6nV0kbZqu4oU4tOW2H1NU-kzA1tlWkoGZGoCCIovLBruxkAleTp3ch3CvUWjgDUUwudNjQAILDdKqVz8VRHYQENrmKTVYcofLHnu7UVib5K_y_4YenLyOD0TODv6ust-RQJk3gVZ44m5xAPBNyExv0JskNmDuKuJ05v9n1uj6t-hr7Nx8iowhpWNDXtqqPDVhD9bWf1w0jrUKa6wecNzZao9g9dda2OcisfotfMn5HuKHkpJWo_u9noZNfPBNjxrq_bQ9Hj6V6TFQBe0h_AwBn9UWIfvR1tPXgRQW_0KWTg_SkqEt6S-01Iml-J7U3ZWwd6Zi53_z1mj9RBlvkEixm3guOzPqsg2dYfM2OyYruYrANHJGP1-LJ-SCPbPdKXK7ruljaOg9H9wxTf4qD5e0TD3__ji-ybGiQ8oCq8TzdDspXm5nuvER-FM1OuQ7-3ZUf3DBMac2ywmhQVPBHddf1EAmBFKA6ICZFyJl8Q"
+    },
+    "no_user_presence": {
+      "SSHSIG-SK-ED25519": {
+        "public_key": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAINrwTnZeLBdWiWEa12Kk1EQOez/z+/4p8foUGxdIWkb1AAAABHNzaDo= test-vector@elide.cloud",
+        "fingerprint": "SHA256:cWikai/dcmhV7/qEJ7crQcAZnBeVQN5oKrx/1elk+jc",
+        "header": {
+          "typ": "vnd.elide.cloud#ssh+jwt",
+          "alg": "SSHSIG-SK-ED25519",
+          "kid": "SHA256:cWikai/dcmhV7/qEJ7crQcAZnBeVQN5oKrx/1elk+jc"
+        },
+        "payload": {
+          "sub": "github:171284",
+          "preferred_username": "sgammon",
+          "aud": "https://api.elide.cloud",
+          "iat": 1797019740,
+          "exp": 1797020340,
+          "jti": "635b70f011212459988a7e7971f1108f"
+        },
+        "token": "eyJ0eXAiOiJ2bmQuZWxpZGUuY2xvdWQjc3NoK2p3dCIsImFsZyI6IlNTSFNJRy1TSy1FRDI1NTE5Iiwia2lkIjoiU0hBMjU2OmNXaWthaS9kY21oVjcvcUVKN2NyUWNBWm5CZVZRTjVvS3J4LzFlbGsramMifQ.eyJzdWIiOiJnaXRodWI6MTcxMjg0IiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2dhbW1vbiIsImF1ZCI6Imh0dHBzOi8vYXBpLmVsaWRlLmNsb3VkIiwiaWF0IjoxNzk3MDE5NzQwLCJleHAiOjE3OTcwMjAzNDAsImp0aSI6IjYzNWI3MGYwMTEyMTI0NTk5ODhhN2U3OTcxZjExMDhmIn0.U1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAg2vBOdl4sF1aJYRrXYqTURA57P_P7_inx-hQbF0haRvUAAAAEc3NoOgAAAA9qd3RAZWxpZGUuY2xvdWQAAAAAAAAABnNoYTUxMgAAAGcAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAABA0SmXapDe0patFsiRxQqf0WjSjPMYZdwAKQzhq7wjrh16yxOHOWH_0uiNyfmvKMeF6yhpOWSWpMGfC5a5gOgJCAQAAAAH"
+      },
+      "SSHSIG-SK-ECDSA-P256": {
+        "public_key": "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBD7TDnbabb7ipcvhuJINpFkBhHeUnE4/DSb+DzZwBLHwZHvAg9DEtb+Wypa8jLUlJpZfvicyYoR7MrEKbm8WSfsAAAAEc3NoOg== test-vector@elide.cloud",
+        "fingerprint": "SHA256:rHzPRFHiKXeM2lLAOwMIkWo/J2Cd89vZ35IzF/v5Fmw",
+        "header": {
+          "typ": "vnd.elide.cloud#ssh+jwt",
+          "alg": "SSHSIG-SK-ECDSA-P256",
+          "kid": "SHA256:rHzPRFHiKXeM2lLAOwMIkWo/J2Cd89vZ35IzF/v5Fmw"
+        },
+        "payload": {
+          "sub": "github:171284",
+          "preferred_username": "sgammon",
+          "aud": "https://api.elide.cloud",
+          "iat": 1797019740,
+          "exp": 1797020340,
+          "jti": "467df3466a17b426f628dea73306f6c8"
+        },
+        "token": "eyJ0eXAiOiJ2bmQuZWxpZGUuY2xvdWQjc3NoK2p3dCIsImFsZyI6IlNTSFNJRy1TSy1FQ0RTQS1QMjU2Iiwia2lkIjoiU0hBMjU2OnJIelBSRkhpS1hlTTJsTEFPd01Ja1dvL0oyQ2Q4OXZaMzVJekYvdjVGbXcifQ.eyJzdWIiOiJnaXRodWI6MTcxMjg0IiwicHJlZmVycmVkX3VzZXJuYW1lIjoic2dhbW1vbiIsImF1ZCI6Imh0dHBzOi8vYXBpLmVsaWRlLmNsb3VkIiwiaWF0IjoxNzk3MDE5NzQwLCJleHAiOjE3OTcwMjAzNDAsImp0aSI6IjQ2N2RmMzQ2NmExN2I0MjZmNjI4ZGVhNzMzMDZmNmM4In0.U1NIU0lHAAAAAQAAAH8AAAAic2stZWNkc2Etc2hhMi1uaXN0cDI1NkBvcGVuc3NoLmNvbQAAAAhuaXN0cDI1NgAAAEEEPtMOdtptvuKly-G4kg2kWQGEd5ScTj8NJv4PNnAEsfBke8CD0MS1v5bKlryMtSUmll--JzJihHsysQpubxZJ-wAAAARzc2g6AAAAD2p3dEBlbGlkZS5jbG91ZAAAAAAAAAAGc2hhNTEyAAAAeAAAACJzay1lY2RzYS1zaGEyLW5pc3RwMjU2QG9wZW5zc2guY29tAAAASQAAACEAu9XCxbTBP8C9Lsg-VS4M4FyQsDNEORCKAVfrNVoQObYAAAAgGXkYxLS1N_kEq9EnZvj24GZFMm8Pcfe1jv4Tmpw4UroEAAAABw"
+      }
+    }
   }
 }

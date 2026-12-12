@@ -230,6 +230,94 @@ out['epy'] = {'note':'HPKE-1 in PSK mode. ikm_e is the ephemeral key material; a
 out['epy']['enrollment_response'] = cj({'sub':SUB,'preferred_username':USER,'dk':dk.kid,'sk':sk.kid,
                                         'expires_at':IAT+90*86400,'psk_id':psk_id,'psk':b64u(device_secret)}).decode()
 
+# ---- SSH tokens for every other SSH key type (table "SSH key types and their alg values").
+# Built from the OpenSSH wire formats (PROTOCOL.sshsig, PROTOCOL.u2f, RFC 4253, RFC 5656,
+# RFC 8332) with `cryptography` alone, independently of the Rust code.
+from cryptography.hazmat.primitives.asymmetric import rsa, padding
+def mpint(n):
+    b = n.to_bytes((n.bit_length() + 8) // 8, 'big') if n else b''
+    return sstr(b)
+def sshsig_signed(msg, ns):
+    return b'SSHSIG' + sstr(ns.encode()) + sstr(b'') + sstr(b'sha512') + sstr(hashlib.sha512(msg).digest())
+def ec_point(priv, size):
+    n = priv.public_key().public_numbers()
+    return b'\x04' + n.x.to_bytes(size, 'big') + n.y.to_bytes(size, 'big')
+APP = b'ssh:'
+def sk_data(signed, flags, counter):
+    return sha256(APP) + bytes([flags]) + struct.pack('>I', counter) + sha256(signed)
+ORDERS = {'nistp256': (ec.SECP256R1(), 32, hashes.SHA256()), 'nistp384': (ec.SECP384R1(), 48, hashes.SHA384()),
+          'nistp521': (ec.SECP521R1(), 66, hashes.SHA512())}
+def ec_key(label, curve):
+    c = ORDERS[curve][0]
+    order = {'nistp256': N256,
+             'nistp384': 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFC7634D81F4372DDF581A0DB248B0A77AECEC196ACCC52973,
+             'nistp521': 0x01FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFA51868783BF2F966B7FCC0148F709A5D03BB5C9B8899C47AEBB6FB71E91386409}[curve]
+    return ec.derive_private_key(int.from_bytes(hashlib.sha512(seed(label)).digest(), 'big') % (order - 1) + 1, c)
+def ssh_type_vector(alg, flags=0x01, counter=7):
+    """An SSH key of the type `alg` names, and an SSH token it signs."""
+    if alg.startswith('SSHSIG-ECDSA-'):
+        curve = {'P256': 'nistp256', 'P384': 'nistp384', 'P521': 'nistp521'}[alg.split('-')[-1]]
+        _, size, h = ORDERS[curve]; priv = ec_key('ssh key ' + curve, curve); kt = b'ecdsa-sha2-' + curve.encode()
+        blob = sstr(kt) + sstr(curve.encode()) + sstr(ec_point(priv, size))
+        sign = lambda signed: sstr(kt) + sstr(mpint_pair(priv, signed, h))
+    elif alg == 'SSHSIG-SK-ECDSA-P256':
+        priv = ec_key('ssh key sk-ecdsa', 'nistp256'); kt = b'sk-ecdsa-sha2-nistp256@openssh.com'
+        blob = sstr(kt) + sstr(b'nistp256') + sstr(ec_point(priv, 32)) + sstr(APP)
+        sign = lambda signed: sstr(kt) + sstr(mpint_pair(priv, sk_data(signed, flags, counter), hashes.SHA256())) + bytes([flags]) + struct.pack('>I', counter)
+    elif alg == 'SSHSIG-SK-ED25519':
+        priv = ed25519.Ed25519PrivateKey.from_private_bytes(seed('ssh key sk-ed25519')); kt = b'sk-ssh-ed25519@openssh.com'
+        blob = sstr(kt) + sstr(priv.public_key().public_bytes_raw()) + sstr(APP)
+        sign = lambda signed: sstr(kt) + sstr(priv.sign(sk_data(signed, flags, counter))) + bytes([flags]) + struct.pack('>I', counter)
+    elif alg == 'SSHSIG-RSA-SHA512':
+        priv = rsa_key; n = priv.public_key().public_numbers()
+        blob = sstr(b'ssh-rsa') + mpint(n.e) + mpint(n.n)
+        sign = lambda signed: sstr(b'rsa-sha2-512') + sstr(priv.sign(signed, padding.PKCS1v15(), hashes.SHA512()))
+    fp = 'SHA256:' + base64.b64encode(sha256(blob)).rstrip(b'=').decode()
+    hd = {'typ': 'vnd.elide.cloud#ssh+jwt', 'alg': alg, 'kid': fp}
+    p = {'sub': SUB, 'preferred_username': USER, 'aud': 'https://api.elide.cloud', 'iat': IAT, 'exp': IAT + 600,
+         'jti': seed('jti ssh ' + alg + ' ' + str(flags)).hex()[:32]}
+    def sig(si):
+        return b'SSHSIG' + struct.pack('>I', 1) + sstr(blob) + sstr(b'jwt@elide.cloud') + sstr(b'') + sstr(b'sha512') + sstr(sign(sshsig_signed(si, 'jwt@elide.cloud')))
+    line = blob[4:4 + struct.unpack('>I', blob[:4])[0]].decode() + ' ' + b64(blob) + ' test-vector@elide.cloud'
+    return {'public_key': line, 'fingerprint': fp, 'header': hd, 'payload': p, 'token': jws(hd, p, sig)}
+def mpint_pair(priv, data, h):
+    r, sv = decode_dss_signature(priv.sign(data, ec.ECDSA(h)))
+    return mpint(r) + mpint(sv)
+rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+out['ssh_key_types'] = {alg: ssh_type_vector(alg) for alg in
+    ['SSHSIG-ECDSA-P256', 'SSHSIG-ECDSA-P384', 'SSHSIG-ECDSA-P521', 'SSHSIG-SK-ED25519', 'SSHSIG-SK-ECDSA-P256', 'SSHSIG-RSA-SHA512']}
+# FIDO signatures without the user-presence flag (flags 0x04: user verified, not present), which
+# verifiers must reject although the signature itself is valid.
+out['ssh_key_types']['no_user_presence'] = {alg: ssh_type_vector(alg, flags=0x04) for alg in ['SSHSIG-SK-ED25519', 'SSHSIG-SK-ECDSA-P256']}
+
+def ssh_type_check(v, present=True):
+    """Parses a token's SSHSIG back and verifies it with `cryptography`, as a verifier would."""
+    hdr, pay, sgn = v['token'].split('.')
+    blob = base64.urlsafe_b64decode(sgn + '=' * (-len(sgn) % 4)); pos = 10
+    def rd(b, p):
+        n = struct.unpack('>I', b[p:p + 4])[0]; return b[p + 4:p + 4 + n], p + 4 + n
+    pk, pos = rd(blob, pos); ns, pos = rd(blob, pos); _, pos = rd(blob, pos); ha, pos = rd(blob, pos); sg, pos = rd(blob, pos)
+    assert pos == len(blob) and ns == b'jwt@elide.cloud' and ha == b'sha512'
+    signed = sshsig_signed((hdr + '.' + pay).encode(), 'jwt@elide.cloud')
+    kt, q = rd(pk, 0); salg, r = rd(sg, 0); raw, r = rd(sg, r)
+    if kt.startswith(b'sk-'):
+        flags, counter = sg[r], struct.unpack('>I', sg[r + 1:r + 5])[0]; assert r + 5 == len(sg)
+        assert bool(flags & 1) == present
+        signed = sk_data(signed, flags, counter)
+    else:
+        assert r == len(sg)
+    if kt in (b'sk-ssh-ed25519@openssh.com',):
+        key, q = rd(pk, q); ed25519.Ed25519PublicKey.from_public_bytes(key).verify(raw, signed)
+    elif kt == b'ssh-rsa':
+        e, q = rd(pk, q); n, q = rd(pk, q)
+        rsa.RSAPublicNumbers(int.from_bytes(e, 'big'), int.from_bytes(n, 'big')).public_key().verify(raw, signed, padding.PKCS1v15(), hashes.SHA512())
+    else:
+        curve, q = rd(pk, q); point, q = rd(pk, q); c, _, h = ORDERS[curve.decode()]
+        if kt.startswith(b'sk-'): h = hashes.SHA256()
+        rr, t = rd(raw, 0); ss, t = rd(raw, t)
+        der = encode_dss_signature(int.from_bytes(rr, 'big'), int.from_bytes(ss, 'big'))
+        ec.EllipticCurvePublicKey.from_encoded_point(c, point).verify(der, signed, ec.ECDSA(h))
+
 # The ECDSA and ML-DSA signatures above are randomized, so every vector already in the committed
 # file is kept byte for byte and only missing ones are added. KERIS_REGENERATE=1 regenerates
 # them all; KERIS_REGENERATE=name[,name...] regenerates only the named top-level vectors.
@@ -244,6 +332,11 @@ if regenerate != '1' and os.path.exists(VECTORS):
     for k, v in committed.items():
         if k in out and k not in fresh: out[k] = v
 ssh_token, enroll = out['tier1_ssh_token']['token'], out['enrollment_statement']['token']
+for alg, v in out['ssh_key_types'].items():
+    if alg == 'no_user_presence':
+        for w in v.values(): ssh_type_check(w, present=False)
+    else:
+        ssh_type_check(v)
 bound, proof = out['tier2_dpop']['bound_ssh_token']['token'], out['tier2_dpop']['proof']['token']
 
 for k in ['tier1_ssh_token','enrollment_statement','enrollment_pop_device_token','tier3_device_token','tier4_sudo_token']:

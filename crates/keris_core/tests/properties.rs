@@ -180,6 +180,8 @@ proptest! {
   }
 
   #[test]
+
+  #[cfg_attr(miri, ignore = "4.7 KB random inputs take minutes per case under Miri; `composite::tests::splits_and_joins` runs there")]
   fn composite_split_and_join_round_trip(signature in proptest::collection::vec(any::<u8>(), 4690..=4724)) {
     for alg in [Algorithm::Es256MlDsa87, Algorithm::Es384MlDsa87] {
       match CompositeSignature::split(alg, &signature) {

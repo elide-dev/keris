@@ -108,9 +108,7 @@ impl EnrollmentResponse {
       .parse()
       .map_err(|_| EnrollmentResponseError::Invalid)?;
     let preferred_username = object.str("preferred_username")?;
-    if preferred_username.is_empty() {
-      return Err(EnrollmentResponseError::Invalid);
-    }
+    crate::claims::github_login(preferred_username).map_err(|_| EnrollmentResponseError::Invalid)?;
     let response = Self {
       sub,
       preferred_username: preferred_username.to_owned(),

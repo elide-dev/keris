@@ -362,8 +362,8 @@ fn an_oversized_token_is_refused() {
   };
   let huge = EnrollmentBuilder::new(
     sub(),
-    "u".repeat(8000),
-    "https://auth.elide.cloud/enroll",
+    "sgammon",
+    format!("https://auth.elide.cloud/enroll/{}", "u".repeat(8000)),
     IAT,
     jti(),
     device,

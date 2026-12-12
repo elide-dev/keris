@@ -44,6 +44,9 @@ Tokens are JSON Web Tokens [[!RFC7519]] in the compact serialization of JSON Web
 Wherever this specification requires `aud` to be valid or to equal a service's identifier, the comparison is exact: the two strings MUST be equal byte for byte, with no case folding, percent-decoding, or removal of a default port or trailing slash.
 <span class="rationale">normalization rules differ between URL libraries, and two verifiers that normalize differently disagree on which tokens a service accepts.</span>
 
+Wherever `preferred_username` appears, it is a GitHub login: it MUST be 1 to 39 characters, each an ASCII letter, digit or hyphen, and a receiver MUST reject a token or response whose `preferred_username` is not. Logins are compared without regard to ASCII case, as GitHub compares them.
+<span class="rationale">GitHub logins are at most 39 characters of that alphabet. Older logins can break GitHub's newer rules on hyphens, so those rules are not repeated here.</span>
+
 <div class="table-scroll" role="region" aria-label="Terms" tabindex="0">
 <table class="data" id="table-terms">
   <caption>Terms</caption>
@@ -321,7 +324,7 @@ Public key coordinates are omitted above for length.
 - The statement MUST be a compact JWS signed by the SSH key, using the `alg` values of [[#ssh-token]].
 - The signature MUST be an SSHSIG over the JWS signing input, with namespace `enroll@elide.cloud` and hash SHA-512.
   <span class="rationale">the namespace stops the signature from doubling as a git signature, an SSH login or an SSH token.</span>
-- The statement MUST expire within 300 seconds, and the server MUST accept each `jti` once.
+- The statement MUST expire within 300 seconds, and the server MUST accept each `jti` once, recording it until `exp` plus 60 seconds.
 - The statement is sent as the request body with `Content-Type: application/jwt`, and MUST NOT exceed 24 KB. Every other token keeps the 12 KB limit of [[#tiers-levels-profiles-transport]].
 - The request MUST carry `Authorization: Bearer <device token>`, signed by the device key the statement names, with `aud` set to the enrollment endpoint. The server verifies it against the key in the statement.
   <span class="rationale">this proves possession of the device key. The sudo key is not proven at enrollment; registering a sudo key the client cannot use gains nothing.</span>
@@ -330,8 +333,9 @@ Public key coordinates are omitted above for length.
 - `preferred_username` MUST carry the GitHub login. The server MUST confirm that the login resolves to the ID in `sub`, and MUST reject the statement when it does not.
 - The server MUST store the login beside the pin and SHOULD refresh it at each daily recheck.
 - `preferred_username` is a display label. Servers MUST NOT make any authorization decision from it.
-- The server MUST accept these SSH key types: `ssh-ed25519`, `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp521`, `sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`, and RSA of 3072 bits or more signed with `rsa-sha2-512`.
-- The server MUST reject `ssh-dss`, `ssh-rsa` (SHA-1), and RSA keys under 3072 bits.
+- The server MUST accept these SSH key types: `ssh-ed25519`, `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp521`, `sk-ssh-ed25519@openssh.com`, `sk-ecdsa-sha2-nistp256@openssh.com`, and RSA of 3072 to 8192 bits signed with `rsa-sha2-512`.
+- The server MUST reject `ssh-dss`, `ssh-rsa` (SHA-1), and RSA keys under 3072 bits or over 8192 bits.
+  <span class="rationale">the cost of an RSA verification grows with the modulus and is paid before the signature is known to be valid, so an unbounded modulus lets an anonymous caller make the server do arbitrary work. No common SSH tooling creates keys over 8192 bits.</span>
 - The server MAY accept SSH certificates from a configured CA. It MUST then check the validity window and principals.
 - An enrollment MUST expire within 90 days.
 - A renewal before expiry MAY be signed by the current device key in place of the SSH key. Its header then carries the composite `alg` and the `dk:` key ID.
@@ -430,7 +434,7 @@ An <dfn export id="term-ssh-token">SSH token</dfn> is a short-lived JWT signed d
     <tr><td><code>ecdsa-sha2-nistp521</code></td><td><code>SSHSIG-ECDSA-P521</code></td></tr>
     <tr><td><code>sk-ssh-ed25519@openssh.com</code></td><td><code>SSHSIG-SK-ED25519</code></td></tr>
     <tr><td><code>sk-ecdsa-sha2-nistp256@openssh.com</code></td><td><code>SSHSIG-SK-ECDSA-P256</code></td></tr>
-    <tr><td>RSA, 3072 bits or more, <code>rsa-sha2-512</code></td><td><code>SSHSIG-RSA-SHA512</code></td></tr>
+    <tr><td>RSA, 3072 to 8192 bits, <code>rsa-sha2-512</code></td><td><code>SSHSIG-RSA-SHA512</code></td></tr>
   </tbody>
 </table>
 </div>
@@ -442,6 +446,8 @@ An <dfn export id="term-ssh-token">SSH token</dfn> is a short-lived JWT signed d
 - A client MAY reuse an SSH token until it expires. Servers keep no `jti` record for this tier.
   <span class="rationale">this tier is the one that works with no server state at all.</span>
 - With a FIDO-backed SSH key, every token needs a touch.
+- Servers MUST reject a signature by a FIDO (`sk-`) key whose user-presence flag is not set. They need not check the user-verification flag or the signature counter.
+  <span class="rationale">presence is what makes each token need a touch. Checking the counter would need per-key state that this tier does not keep.</span>
 
 ## Verification ## {#ssh-token-verification}
 
@@ -502,8 +508,8 @@ Profiles add two optional claims: `cnf` ([[#mtls-binding]]) and `epy` ([[#encryp
 
 - Clients MUST NOT send `nbf`.
 - Servers MUST ignore claims they do not recognize.
-- A device token MUST be used for one request only. [=Gateways=] MUST record each `jti` until `exp` and MUST reject a repeat.
-  <span class="rationale">only some clients can use mTLS. Without it, a captured token would be replayable for its whole lifetime.</span>
+- A device token MUST be used for one request only. [=Gateways=] MUST record each `jti` until `exp` plus the permitted clock skew of 60 seconds, and MUST reject a repeat.
+  <span class="rationale">only some clients can use mTLS. Without it, a captured token would be replayable for its whole lifetime. A token is accepted until 60 seconds after `exp`, so a record that ended at `exp` would let a replay through in that window.</span>
 - The `jti` record MUST be shared by the [=gateways=] of one region. Across regions it MAY be eventually consistent, or not shared at all.
   <span class="rationale">a strongly consistent global record is not worth its cost. The accepted exposure is a replay in another region before the record arrives, within the token's lifetime.</span>
 - Clients SHOULD set `exp` no more than 60 seconds after `iat` for single-use tokens, which keeps the record small and that exposure short.
@@ -530,7 +536,7 @@ Profiles add two optional claims: `cnf` ([[#mtls-binding]]) and `epy` ([[#encryp
 7. `sub` MUST equal the enrollment's `sub`.
 8. `aud` MUST exactly equal this service's identifier.
 9. `iat` and `exp` MUST be valid with at most 60 seconds of clock skew, and the lifetime MUST be within 600 seconds.
-10. `jti` MUST be unused. Record it until `exp`. A certificate-bound token skips this step after its binding is verified.
+10. `jti` MUST be unused. Record it until `exp` plus 60 seconds. A certificate-bound token skips this step after its binding is verified.
 
 # Sudo token, direct form (tier 4) # {#sudo-token}
 
@@ -573,8 +579,9 @@ A privileged request carries a <dfn export id="term-sudo-token">sudo token</dfn>
 - A privileged request MUST NOT carry a query string. Its parameters go in the body.
   <span class="rationale">`htu` excludes the query, so anything placed there would not be covered by the approval.</span>
 - A request with a body MUST carry `Content-Digest` using `sha-512` ([[!RFC9530]]), and the token MUST carry `content_digest` equal to that header's value.
+- A request without a body MUST NOT carry `Content-Digest`, and its token MUST NOT carry `content_digest`.
 - `content_digest` is a private claim of this specification.
-- A sudo token authorizes exactly one request. The server MUST record its `jti` until `exp` and MUST reject a second use.
+- A sudo token authorizes exactly one request. The server MUST record its `jti` until `exp` plus 60 seconds and MUST reject a second use.
 - One approval covers one request. Batch approval is not supported.
 - Clients MUST NOT cache or reuse a sudo token.
 - The server MUST decide authorization from its own role data for `sub`. The token carries no roles and no scopes.
@@ -586,9 +593,10 @@ A privileged request carries a <dfn export id="term-sudo-token">sudo token</dfn>
 3. Both signature parts MUST verify against the pinned public keys.
 4. `sub` MUST equal the enrollment's `sub`.
 5. `aud`, `iat` and `exp` MUST be valid, with at most 60 seconds of clock skew.
-6. `jti` MUST be unused. Record it until `exp`.
-7. `htm` and `htu` MUST match the request, and the request MUST have no query string.
-8. If the request has a body, recompute `Content-Digest` and compare it with the header and the claim.
+6. `htm` and `htu` MUST match the request, and the request MUST have no query string.
+7. If the request has a body, recompute `Content-Digest` and compare it with the header and the claim. If it has none, neither the header nor the claim may be present.
+8. `jti` MUST be unused. Record it until `exp` plus 60 seconds.
+   <span class="rationale">the `jti` is recorded only after every other check has passed, so a token presented with the wrong request is rejected without being used up.</span>
 9. The account's roles MUST permit the operation.
 
 - A deployment that wants a central issuer can use the exchange form in [[#token-exchange]] instead. An endpoint MUST state which forms it accepts.
@@ -987,7 +995,7 @@ The exchange follows OAuth 2.0 Token Exchange ([[!RFC8693]]).
 1. The client signs a sudo token. The hardware prompts for user presence.
 2. The client sends `POST /token` with `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token=<sudo token>`, `subject_token_type=urn:ietf:params:oauth:token-type:jwt`, and `scope`.
 3. The issuer verifies the sudo token as in [[#sudo-token]], without the request-binding checks.
-4. The issuer checks that the `jti` is unused and records it until `exp`.
+4. The issuer checks that the `jti` is unused and records it until `exp` plus 60 seconds.
 5. The issuer checks policy: the account holds the role for every requested scope.
 6. The issuer returns an access token bound to the enrollment's device key.
 
@@ -1029,7 +1037,7 @@ The exchange follows OAuth 2.0 Token Exchange ([[!RFC8693]]).
 
 ## Using the access token ## {#token-exchange-using-the-access-token}
 
-- An access token authorizes exactly one request. The resource server MUST record its `jti` until `exp` and MUST reject a second use.
+- An access token authorizes exactly one request. The resource server MUST record its `jti` until `exp` plus 60 seconds and MUST reject a second use.
   <span class="rationale">a privileged token that works once cannot be replayed or quietly reused. The cost is one exchange, and one user-presence approval, per privileged operation.</span>
 - The request MUST carry an HTTP message signature ([[!RFC9421]]) made with the device key named in `cnf.kid`.
 - The covered components MUST include `@method`, `@target-uri` and `authorization`, and MUST include `content-digest` when the request has a body.
@@ -1051,9 +1059,9 @@ The exchange follows OAuth 2.0 Token Exchange ([[!RFC8693]]).
 2. Verify both signature parts against the issuer keys for `kid`, taken from a verified key set ([[#server-key-publication]]).
 3. `iss`, `aud`, `iat` and `exp` MUST be valid, with at most 60 seconds of clock skew.
 4. `cnf` MUST be exactly `kid`, a `dk:` key ID, and `client_id` MUST equal `cnf.kid`.
-5. `jti` MUST be unused. Record it until `exp`.
-6. Verify the HTTP message signature: `keyid` equals `cnf.kid`, the key is pinned and not revoked, the covered components and `created` are valid, and both signature parts verify.
-7. If the request has a body, recompute `Content-Digest` and compare.
+5. Verify the HTTP message signature: `keyid` equals `cnf.kid`, the key is pinned and not revoked, the covered components and `created` are valid, and both signature parts verify.
+6. If the request has a body, recompute `Content-Digest` and compare.
+7. `jti` MUST be unused. Record it until `exp` plus 60 seconds.
 8. The requested operation MUST be covered by `scope`.
 
 # Server key publication profile # {#server-key-publication}
@@ -1525,7 +1533,7 @@ The JOSE surface here is small enough to hand-roll; the cryptography comes from 
     <tr><th>Job</th><th>Candidate</th><th>Check before committing</th></tr>
   </thead>
   <tbody>
-    <tr><td>SSH keys, certificates, SSHSIG</td><td><code>ssh-key</code> (RustCrypto)</td><td>FIDO <code>sk-</code> key verification coverage</td></tr>
+    <tr><td>SSH keys, certificates, SSHSIG</td><td><code>ssh-key</code> (RustCrypto)</td><td>FIDO <code>sk-</code> key verification coverage. Keris instead parses SSHSIG itself and verifies with <code>ed25519-dalek</code>, <code>p256</code>, <code>p384</code>, <code>p521</code> and <code>rsa</code>; the <code>sk-</code> signed data of OpenSSH <code>PROTOCOL.u2f</code> is a few lines</td></tr>
     <tr><td>SSH agent</td><td><code>ssh-agent-client-rs</code> or <code>ssh-agent-lib</code></td><td>Windows named-pipe support</td></tr>
     <tr><td>ML-DSA and ECDSA</td><td><code>aws-lc-rs</code></td><td>ML-DSA is stable since 1.18, but verifying with a context string (<code>PqdsaVerifier</code>) is still behind the <code>unstable</code> feature in 1.20, so pin the exact version; no WASM target</td></tr>
     <tr><td>HPKE</td><td><code>hpke</code> crate</td><td>P-384, AES-256-GCM and PSK mode together; compatibility with the revised HPKE spec</td></tr>

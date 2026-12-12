@@ -130,6 +130,10 @@ mod support {
 use support::*;
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "ML-DSA and Ed25519 under Miri take minutes per operation; `dpop_proof_matches_and_verifies` keeps a signing path there"
+)]
 fn rebuilt_keys_match_the_vectors() {
   let v = vectors();
   assert_eq!(
@@ -157,6 +161,10 @@ fn rebuilt_keys_match_the_vectors() {
 }
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "ML-DSA and Ed25519 under Miri take minutes per operation; `dpop_proof_matches_and_verifies` keeps a signing path there"
+)]
 fn ed25519_signed_vectors_are_reproduced_byte_for_byte() {
   let v = vectors();
   let key = ssh_key();
@@ -219,6 +227,10 @@ fn ed25519_signed_vectors_are_reproduced_byte_for_byte() {
 }
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "ML-DSA and Ed25519 under Miri take minutes per operation; `dpop_proof_matches_and_verifies` keeps a signing path there"
+)]
 fn device_tokens_match_and_verify() {
   let v = vectors();
   let dk = composite(KeyRole::Device);
@@ -253,6 +265,10 @@ fn device_tokens_match_and_verify() {
 }
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "ML-DSA and Ed25519 under Miri take minutes per operation; `dpop_proof_matches_and_verifies` keeps a signing path there"
+)]
 fn sudo_token_matches_and_verifies() {
   let v = vectors();
   let sk = composite(KeyRole::Sudo);
@@ -315,6 +331,10 @@ fn dpop_proof_matches_and_verifies() {
 }
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "ML-DSA and Ed25519 under Miri take minutes per operation; `dpop_proof_matches_and_verifies` keeps a signing path there"
+)]
 fn a_device_key_renewal_fits_the_enrollment_limit() {
   let v = vectors();
   let dk = composite(KeyRole::Device);

@@ -40,6 +40,12 @@ impl<C: Claims> Unconsumed<C> {
     }
   }
 
+  /// The claims, for checks that belong to the same verification, such as an enrollment
+  /// statement's possession proof. Not for the caller: it reads them from [`Verified`].
+  pub(crate) const fn pending_claims(&self) -> &C {
+    &self.token.claims
+  }
+
   /// What to record.
   #[must_use]
   pub fn replay_key(&self) -> ReplayKey<'_> {
@@ -73,6 +79,12 @@ pub struct Verified<C: Claims> {
 }
 
 impl<C: Claims> Verified<C> {
+  /// A token that needs no single-use check, such as an SSH token.
+  #[cfg(feature = "ssh")]
+  pub(crate) const fn new(header: C::Header, claims: C) -> Self {
+    Self { header, claims }
+  }
+
   /// The verified protected header.
   #[must_use]
   pub const fn header(&self) -> &C::Header {

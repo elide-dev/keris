@@ -35,6 +35,8 @@ use crate::typ::TokenType;
 
 /// The most clock skew a verifier allows on `iat` and `exp`, in seconds.
 pub const MAX_CLOCK_SKEW: u64 = 60;
+/// The longest GitHub login, and so the longest `preferred_username`, in characters.
+pub const MAX_GITHUB_LOGIN_LEN: usize = 39;
 /// The longest lifetime of an SSH token, and of one bound by mTLS, in seconds.
 pub const SSH_TOKEN_MAX_LIFETIME: u64 = 600;
 /// The longest lifetime of an SSH token bound by DPoP (`cnf.jkt`), in seconds.
@@ -314,6 +316,20 @@ pub(crate) fn non_empty(value: &str) -> Result<(), ClaimsError> {
   }
 }
 
+/// Checks a `preferred_username`: a GitHub login, 1 to [`MAX_GITHUB_LOGIN_LEN`] ASCII letters,
+/// digits and hyphens (section "Conventions").
+///
+/// The rules GitHub applies to new logins (no leading, trailing or doubled hyphen) are not
+/// checked: older logins break them.
+pub(crate) fn github_login(value: &str) -> Result<(), ClaimsError> {
+  if (1..=MAX_GITHUB_LOGIN_LEN).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+  {
+    Ok(())
+  } else {
+    Err(ClaimsError::Invalid)
+  }
+}
+
 /// Checks an HTTP method: a non-empty RFC 9110 token.
 pub(crate) fn check_htm(value: &str) -> Result<(), ClaimsError> {
   let tchar = |b: u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b);
@@ -414,6 +430,34 @@ mod tests {
     ] {
       assert_eq!(parse(bad), Err(ClaimsError::Invalid), "{bad}");
     }
+  }
+
+  #[test]
+  fn preferred_username_is_a_github_login() {
+    for ok in [
+      "sgammon",
+      "a",
+      "elide-dev",
+      "Mixed-Case-9",
+      "trailing-",
+      "-leading",
+      "double--hyphen",
+    ] {
+      assert_eq!(github_login(ok), Ok(()), "{ok}");
+    }
+    assert_eq!(github_login(&"a".repeat(MAX_GITHUB_LOGIN_LEN)), Ok(()));
+    for bad in ["", "under_score", "dot.name", "space name", "ümlaut", "at@sign", "a\n"] {
+      assert_eq!(github_login(bad), Err(ClaimsError::Invalid), "{bad}");
+    }
+    assert_eq!(
+      github_login(&"a".repeat(MAX_GITHUB_LOGIN_LEN + 1)),
+      Err(ClaimsError::Invalid)
+    );
+    // Every claims type that carries it checks it.
+    let ssh = br#"{"sub":"github:1","preferred_username":"a_b","aud":"x","iat":1,"exp":2,"jti":"j"}"#;
+    assert_eq!(SshClaims::from_json(ssh), Err(ClaimsError::Invalid));
+    let device = br#"{"sub":"github:1","preferred_username":"a.b","aud":"x","iat":1,"exp":2,"jti":"j"}"#;
+    assert_eq!(DeviceClaims::from_json(device), Err(ClaimsError::Invalid));
   }
 
   #[test]
