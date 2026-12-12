@@ -1,0 +1,45 @@
+name: Deploy Pages
+
+# Builds the specification and publishes it to GitHub Pages at
+# https://elide-dev.github.io/keris/, through the `pages` environment.
+# Run it by hand from the Actions tab, or call it from another workflow.
+
+on:
+  workflow_call:
+    outputs:
+      url:
+        description: Address of the published site
+        value: ${{ jobs.deploy.outputs.url }}
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    uses: ./.github/workflows/check.spec.yml
+    with:
+      artifact-name: github-pages
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    # One deployment at a time, and a running one is never cut off halfway.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

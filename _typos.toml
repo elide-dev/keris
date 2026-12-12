@@ -1,6 +1,6 @@
 [files]
 # Vectors and diagrams hold base64 and binary data, not prose.
-extend-exclude = ["vectors/*.json", "spec/diagrams/", "fuzz/seeds/", "*.lock"]
+extend-exclude = ["vectors/*.json", "spec/diagrams/*.svg", "spec/aube-lock.yaml", "fuzz/seeds/", "*.lock"]
 
 [default]
 # Encoded tokens, keys, digests and commit hashes quoted in prose and workflows.

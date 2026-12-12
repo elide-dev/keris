@@ -1,0 +1,5 @@
+%% Trust runs in three links: the GitHub account lists the SSH key, the SSH token is signed by that key and names a delegated key, and the DPoP proof is signed by the delegated key and names the request's method and URL.
+flowchart TD
+  GH[GitHub account]:::ext -->|lists the SSH key that signs| ST[SSH token, up to 24 hours]:::sig
+  ST -->|names the delegated key that signs| DP[DPoP proof, one request]:::sig
+  DP -->|names method and URL of| RQ[Request]:::ok

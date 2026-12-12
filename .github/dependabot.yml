@@ -17,3 +17,10 @@ updates:
     # Give a bad release a week to be noticed and yanked before it reaches us.
     cooldown:
       default-days: 7
+  - package-ecosystem: uv
+    directories: ["/spec"]
+    schedule:
+      interval: weekly
+    # Give a bad release a week to be noticed and yanked before it reaches us.
+    cooldown:
+      default-days: 7

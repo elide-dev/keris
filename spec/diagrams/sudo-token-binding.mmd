@@ -1,0 +1,18 @@
+%% Four claims of the sudo token are each checked against the request: htm against the method, htu against the URL without a query string, content_digest against the body hashed again by the server, and jti with exp against the server's record of tokens already used.
+flowchart LR
+  subgraph T[Sudo token, signed after the prompt]
+    HTM[htm]:::sig
+    HTU[htu]:::sig
+    CD[content_digest]:::sig
+    JTI[jti and exp]:::sig
+  end
+  subgraph R[What the server checks it against]
+    M[The request method]
+    U[The request URL, with no query string]
+    B[The body, hashed again by the server]
+    J[The record of tokens already used]:::ok
+  end
+  HTM -->|must match| M
+  HTU -->|must match| U
+  CD -->|must match| B
+  JTI -->|once, within 60 seconds| J

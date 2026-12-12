@@ -1,0 +1,12 @@
+# Python side of the specification toolchain: Bikeshed, locked in uv.lock.
+# Tasks in mise.toml run it with `uv run --locked bikeshed`.
+
+[project]
+name = "keris-spec"
+version = "0"
+description = "Build environment for the Keris specification"
+requires-python = ">=3.12"
+dependencies = ["bikeshed==7.2.1"]
+
+[tool.uv]
+package = false

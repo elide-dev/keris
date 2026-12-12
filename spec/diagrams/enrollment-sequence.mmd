@@ -1,0 +1,13 @@
+%% The client creates both keys in hardware, has the SSH agent sign the enrollment statement, signs a device token with the new device key, and posts both; the server asks GitHub whether the SSH key is registered to the account, then pins the keys.
+sequenceDiagram
+  participant A as SSH agent
+  participant H as Hardware
+  participant C as Client
+  participant S as Server
+  participant G as GitHub
+  C->>H: 1. Create device key and sudo key
+  C->>A: 2. Sign enrollment statement
+  C->>H: 3. Sign device token
+  C->>S: 4. Post statement with device token
+  S->>G: 5. Is the SSH key registered?
+  S->>C: 6. Keys pinned

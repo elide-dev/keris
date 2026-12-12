@@ -1,0 +1,23 @@
+%% The Core holds the SSH token, enrollment with the device token, and the direct sudo token; the Extended level adds DPoP binding, mTLS binding and the ES384 variant; the Full level adds the encrypted payload, token exchange, and server key publication with DNS records. Arrows run from a profile to the profiles that depend on it.
+flowchart TD
+  subgraph CORE[Core: one token format, no server keys]
+    C1[SSH token, tier 1]:::ok
+    C2[Enrollment and device token, tier 3]:::ok
+    C3[Sudo token, direct form, tier 4]:::ok
+  end
+  subgraph EXT[Extended: adds sender binding]
+    E1[DPoP binding, tier 2]
+    E2[mTLS binding]
+    E3[ES384 composite variant]:::opt
+  end
+  subgraph FULL[Full: adds server keys and encryption]
+    F3[Server key publication and DNS records]:::sig
+    F1[Encrypted payload, epy]:::priv
+    F2[Token exchange and access tokens]
+  end
+  C1 --> E1
+  C2 --> E3
+  C2 --> F1
+  C3 --> F2
+  F3 --> F1
+  F3 --> F2

@@ -26,6 +26,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+  spec:
+    uses: ./.github/workflows/check.spec.yml
   benchmarks:
     uses: ./.github/workflows/check.bench.yml
     with:
@@ -33,7 +35,7 @@ jobs:
   ready:
     name: Ready
     if: always()
-    needs: [hygiene, rust, safety, coverage, benchmarks]
+    needs: [hygiene, rust, safety, coverage, spec, benchmarks]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
