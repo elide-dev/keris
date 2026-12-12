@@ -150,6 +150,38 @@ fn opens_the_independently_sealed_vector() {
   assert_eq!(text(&f.v, "/device_token/payload/epy"), epy);
 }
 
+/// The whole path: verify the outer device token, record its `jti`, then open its `epy` with
+/// the values of the verified token.
+#[test]
+fn opens_the_epy_of_a_verified_device_token() {
+  use keris_core::{CompositePublicKey, KeyRole};
+  use keris_verifier::{Context, DeviceToken, PinnedKey};
+  let f = fixture();
+  let all: Value = serde_json::from_str(VECTORS).unwrap();
+  let key = all["enrollment_statement"]["payload"]["keys"]["dk"].to_string();
+  let key = CompositePublicKey::from_json(key.as_bytes()).unwrap();
+  assert_eq!(key.kid(KeyRole::Device), f.kid);
+  let pin = PinnedKey {
+    key: &key,
+    sub: f.sub,
+    expires_at: u64::MAX,
+    revoked: false,
+  };
+  let iat = all["epy"]["device_token"]["payload"]["iat"].as_u64().unwrap();
+  let aud = text(&f.v, "/device_token/payload/aud");
+  let token = DeviceToken::parse(text(&f.v, "/device_token/token")).unwrap();
+  let verified = token
+    .verify(&pin, &Context::new(iat, aud))
+    .unwrap()
+    .consumed(true)
+    .unwrap();
+  let outer = verified.outer_token().unwrap();
+  assert_eq!(outer, f.outer());
+  let sealed = SealedPayload::parse(verified.claims().epy.as_deref().unwrap()).unwrap();
+  let claims = sealed.open(outer, &f.server, f.psk()).unwrap();
+  assert_eq!(claims, text(&f.v, "/plaintext").trim_end());
+}
+
 #[test]
 fn rejects_wrong_keys_and_bindings() {
   let f = fixture();

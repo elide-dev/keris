@@ -41,6 +41,9 @@ Text marked as a rationale, a note or an example is not normative, and neither a
 
 Tokens are JSON Web Tokens [[!RFC7519]] in the compact serialization of JSON Web Signature [[!RFC7515]], and are written here as their decoded header and claims.
 
+Wherever this specification requires `aud` to be valid or to equal a service's identifier, the comparison is exact: the two strings MUST be equal byte for byte, with no case folding, percent-decoding, or removal of a default port or trailing slash.
+<span class="rationale">normalization rules differ between URL libraries, and two verifiers that normalize differently disagree on which tokens a service accepts.</span>
+
 <div class="table-scroll" role="region" aria-label="Terms" tabindex="0">
 <table class="data" id="table-terms">
   <caption>Terms</caption>
@@ -1524,7 +1527,7 @@ The JOSE surface here is small enough to hand-roll; the cryptography comes from 
   <tbody>
     <tr><td>SSH keys, certificates, SSHSIG</td><td><code>ssh-key</code> (RustCrypto)</td><td>FIDO <code>sk-</code> key verification coverage</td></tr>
     <tr><td>SSH agent</td><td><code>ssh-agent-client-rs</code> or <code>ssh-agent-lib</code></td><td>Windows named-pipe support</td></tr>
-    <tr><td>ML-DSA and ECDSA</td><td><code>aws-lc-rs</code></td><td>Whether ML-DSA is still behind the <code>unstable</code> feature</td></tr>
+    <tr><td>ML-DSA and ECDSA</td><td><code>aws-lc-rs</code></td><td>ML-DSA is stable since 1.18, but verifying with a context string (<code>PqdsaVerifier</code>) is still behind the <code>unstable</code> feature in 1.20, so pin the exact version; no WASM target</td></tr>
     <tr><td>HPKE</td><td><code>hpke</code> crate</td><td>P-384, AES-256-GCM and PSK mode together; compatibility with the revised HPKE spec</td></tr>
     <tr><td>TPM</td><td><code>tss-esapi</code> (Linux), NCrypt Platform Crypto Provider (Windows)</td><td>P-384 availability per chip</td></tr>
     <tr><td>Secure Enclave</td><td>CryptoKit through a small Swift shim</td><td>ML-DSA access-control options for the sudo key</td></tr>
