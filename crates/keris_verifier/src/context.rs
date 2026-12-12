@@ -3,14 +3,16 @@
 use keris_core::claims::{MAX_CLOCK_SKEW, Subject, check_lifetime};
 use keris_core::{CompositeKeyId, CompositePublicKey, KeyRole};
 
-use crate::{MlDsaBackend, VerifyError};
+use crate::{ClientCertificate, MlDsaBackend, VerifyError};
 
-/// The verifier's side of every check: its clock and its own identifier.
+/// The verifier's side of every check: its clock, its own identifier and, on a connection that
+/// presented one, the TLS client certificate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Context<'a> {
   now: u64,
   audience: &'a str,
   ml_dsa: MlDsaBackend,
+  client_certificate: Option<&'a ClientCertificate>,
 }
 
 impl<'a> Context<'a> {
@@ -24,7 +26,22 @@ impl<'a> Context<'a> {
       now,
       audience,
       ml_dsa: MlDsaBackend::DEFAULT,
+      client_certificate: None,
     }
+  }
+
+  /// The same context for a request on a TLS connection that presented `certificate` (section
+  /// "mTLS binding profile"). Without it, a certificate-bound token is refused.
+  #[must_use]
+  pub const fn with_client_certificate(mut self, certificate: &'a ClientCertificate) -> Self {
+    self.client_certificate = Some(certificate);
+    self
+  }
+
+  /// The connection's client certificate, if it presented one.
+  #[must_use]
+  pub const fn client_certificate(&self) -> Option<&'a ClientCertificate> {
+    self.client_certificate
   }
 
   /// The same context with an explicit ML-DSA backend.

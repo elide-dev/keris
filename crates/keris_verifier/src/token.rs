@@ -7,6 +7,7 @@ use keris_core::{
 };
 
 use crate::context::{Context, HttpRequest, PinnedKey};
+use crate::mtls::check_binding;
 use crate::state::Unconsumed;
 use crate::{VerifyError, composite};
 
@@ -85,11 +86,12 @@ impl<'a> DeviceToken<'a> {
     Self::parse_as(token, KeyRole::Device)
   }
 
-  /// Verifies the token against the key pinned for [`CompositeToken::kid`] (steps 4 to 9).
-  /// Step 10, the single-use check, is the caller's: see [`Unconsumed`].
+  /// Verifies the token against the key pinned for [`CompositeToken::kid`] (steps 4 to 10).
+  /// Step 11, the single-use check, is the caller's: see [`Unconsumed`].
   ///
-  /// A token that carries `cnf` is refused here: it is bound, and its binding is not checked on
-  /// this path.
+  /// A token bound to a client certificate (`cnf.x5t#S256`) needs that certificate in the
+  /// [`Context`], with the pinned P-256 key (section "mTLS binding profile"). Such a token may
+  /// be reused: [`Unconsumed::into_reusable`] then finishes without a `jti` record.
   ///
   /// # Errors
   ///
@@ -102,11 +104,10 @@ impl<'a> DeviceToken<'a> {
     }
     context.check_audience(&claims.aud)?;
     context.check_time(claims.iat, claims.exp, DEVICE_TOKEN_MAX_LIFETIME)?;
-    if claims.cnf.is_some() {
-      return Err(VerifyError::Binding);
-    }
+    let bound = check_binding(claims.cnf.as_ref(), context, Some(pin.key.ec()))?;
     let (jti, exp) = (claims.jti.clone(), claims.exp);
-    Ok(Unconsumed::new(header, claims, &jti, exp))
+    let token = Unconsumed::new(header, claims, &jti, exp);
+    Ok(if bound { token.mark_reusable() } else { token })
   }
 }
 
@@ -121,9 +122,9 @@ impl<'a> SudoToken<'a> {
   }
 
   /// Verifies a sudo token in its direct form against the pinned sudo key and the request it
-  /// arrived with (steps 2 to 7 of section "Sudo token, direct form, Verification"). Step 8,
-  /// the single-use check, is the caller's, through [`Unconsumed`], and so is step 9, the
-  /// authorization decision.
+  /// arrived with (steps 2 to 8 of section "Sudo token, direct form, Verification"). Step 9,
+  /// the single-use check, is the caller's, through [`Unconsumed`], and so is step 10, the
+  /// authorization decision. A sudo token bound to a client certificate stays single-use.
   ///
   /// # Errors
   ///
@@ -142,9 +143,7 @@ impl<'a> SudoToken<'a> {
     }
     context.check_audience(&claims.aud)?;
     context.check_time(claims.iat, claims.exp, keris_core::claims::SUDO_TOKEN_MAX_LIFETIME)?;
-    if claims.cnf.is_some() {
-      return Err(VerifyError::Binding);
-    }
+    check_binding(claims.cnf.as_ref(), context, Some(pin.key.ec()))?;
     let SudoRequest::Direct {
       htm,
       htu,

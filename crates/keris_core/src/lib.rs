@@ -46,7 +46,7 @@ pub use alg::{
   UnknownAlgorithm,
 };
 pub use base64url::Base64Error;
-pub use binding::{ath, certificate_thumbprint, x5t_s256};
+pub use binding::{ath, certificate_thumbprint, client_cert_field, parse_client_cert_field, x5t_s256};
 pub use claims::{Claims, ClaimsError, Confirmation, LifetimeError, Subject, check_lifetime};
 pub use composite::{CompositeError, CompositeSignature, HTTPSIG_CONTEXT};
 pub use device_secret::{DEVICE_SECRET_LEN, DeviceSecret, DeviceSecretLengthError};

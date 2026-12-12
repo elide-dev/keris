@@ -29,6 +29,7 @@ pub struct Unconsumed<C: Claims> {
   token: Verified<C>,
   jti: String,
   record_until: u64,
+  reusable: bool,
 }
 
 impl<C: Claims> Unconsumed<C> {
@@ -37,7 +38,15 @@ impl<C: Claims> Unconsumed<C> {
       token: Verified { header, claims },
       jti: jti.to_owned(),
       record_until: exp.saturating_add(MAX_CLOCK_SKEW),
+      reusable: false,
     }
+  }
+
+  /// Marks a token that may be reused until it expires: a device token whose certificate
+  /// binding was verified (step 10 of section "Device token, Verification").
+  pub(crate) const fn mark_reusable(mut self) -> Self {
+    self.reusable = true;
+    self
   }
 
   /// The claims, for checks that belong to the same verification, such as an enrollment
@@ -54,6 +63,17 @@ impl<C: Claims> Unconsumed<C> {
       jti: &self.jti,
       record_until: self.record_until,
     }
+  }
+
+  /// Finishes verification without a `jti` record, for a token the specification lets the
+  /// client reuse: a device token bound to the connection's client certificate (section "mTLS
+  /// binding profile"). Any other token is handed back, to be recorded.
+  ///
+  /// # Errors
+  ///
+  /// Returns `self` when the token must be recorded with [`Unconsumed::consumed`].
+  pub fn into_reusable(self) -> Result<Verified<C>, Self> {
+    if self.reusable { Ok(self.token) } else { Err(self) }
   }
 
   /// Finishes verification with the outcome of the caller's insert-if-absent of
@@ -126,6 +146,7 @@ impl<C: Claims> fmt::Debug for Unconsumed<C> {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.debug_struct("Unconsumed")
       .field("replay_key", &self.replay_key())
+      .field("reusable", &self.reusable)
       .finish_non_exhaustive()
   }
 }

@@ -41,7 +41,7 @@ Text marked as a rationale, a note or an example is not normative, and neither a
 
 Tokens are JSON Web Tokens [[!RFC7519]] in the compact serialization of JSON Web Signature [[!RFC7515]], and are written here as their decoded header and claims.
 
-Wherever this specification requires `aud` to be valid or to equal a service's identifier, the comparison is exact: the two strings MUST be equal byte for byte, with no case folding, percent-decoding, or removal of a default port or trailing slash.
+Wherever this specification requires `aud` to be valid or to equal a service's identifier, or `htu` to match a request, the comparison is exact: the two strings MUST be equal byte for byte, with no case folding, percent-decoding, or removal of a default port or trailing slash. `htu` is compared with the request's target URI without its query and fragment, and `htm` with the request method, also byte for byte. This replaces the normalization that [[!RFC9449]] section 4.3 recommends.
 <span class="rationale">normalization rules differ between URL libraries, and two verifiers that normalize differently disagree on which tokens a service accepts.</span>
 
 Wherever `preferred_username` appears, it is a GitHub login: it MUST be 1 to 39 characters, each an ASCII letter, digit or hyphen, and a receiver MUST reject a token or response whose `preferred_username` is not. Logins are compared without regard to ASCII case, as GitHub compares them.
@@ -456,7 +456,7 @@ An <dfn export id="term-ssh-token">SSH token</dfn> is a short-lived JWT signed d
 3. Resolve `sub` to the GitHub account, confirm `preferred_username`, and fetch the account's SSH authentication keys.
 4. `kid` MUST match one of those keys. Verify the SSHSIG signature, including its namespace.
 5. `aud`, `iat` and `exp` MUST be valid, with at most 60 seconds of clock skew.
-6. The token MUST NOT carry `cnf`, unless a binding profile is implemented and its checks pass.
+6. A token without `cnf` is accepted under `Bearer`. A token with `cnf.x5t#S256` is accepted under `Bearer` only where [[#mtls-binding]] is implemented and its binding holds. A token with `cnf.jkt` is accepted only under `DPoP`, as [[#dpop-binding-verification]] describes, and MUST be rejected under `Bearer`.
 
 - Servers MAY cache an account's keys for up to 5 minutes. That cache is the revocation delay for this tier.
 
@@ -536,7 +536,8 @@ Profiles add two optional claims: `cnf` ([[#mtls-binding]]) and `epy` ([[#encryp
 7. `sub` MUST equal the enrollment's `sub`.
 8. `aud` MUST exactly equal this service's identifier.
 9. `iat` and `exp` MUST be valid with at most 60 seconds of clock skew, and the lifetime MUST be within 600 seconds.
-10. `jti` MUST be unused. Record it until `exp` plus 60 seconds. A certificate-bound token skips this step after its binding is verified.
+10. If the token carries `cnf`, it MUST be `x5t#S256` and the binding MUST hold as [[#mtls-binding]] requires, including the check against the pinned P-256 key.
+11. `jti` MUST be unused. Record it until `exp` plus 60 seconds. A certificate-bound token skips this step after its binding is verified.
 
 # Sudo token, direct form (tier 4) # {#sudo-token}
 
@@ -593,11 +594,12 @@ A privileged request carries a <dfn export id="term-sudo-token">sudo token</dfn>
 3. Both signature parts MUST verify against the pinned public keys.
 4. `sub` MUST equal the enrollment's `sub`.
 5. `aud`, `iat` and `exp` MUST be valid, with at most 60 seconds of clock skew.
-6. `htm` and `htu` MUST match the request, and the request MUST have no query string.
-7. If the request has a body, recompute `Content-Digest` and compare it with the header and the claim. If it has none, neither the header nor the claim may be present.
-8. `jti` MUST be unused. Record it until `exp` plus 60 seconds.
+6. If the token carries `cnf`, it MUST be `x5t#S256` and the binding MUST hold as [[#mtls-binding]] requires, including the check against the pinned P-256 key.
+7. `htm` and `htu` MUST match the request, and the request MUST have no query string.
+8. If the request has a body, recompute `Content-Digest` and compare it with the header and the claim. If it has none, neither the header nor the claim may be present.
+9. `jti` MUST be unused. Record it until `exp` plus 60 seconds. A certificate binding does not exempt a sudo token from this step.
    <span class="rationale">the `jti` is recorded only after every other check has passed, so a token presented with the wrong request is rejected without being used up.</span>
-9. The account's roles MUST permit the operation.
+10. The account's roles MUST permit the operation.
 
 - A deployment that wants a central issuer can use the exchange form in [[#token-exchange]] instead. An endpoint MUST state which forms it accepts.
 
@@ -664,7 +666,7 @@ The profile is a closed list: one required algorithm per job, and everything els
 Every verifier runs its checks in order, rejects on the first failure, and fails the same way, so a caller learns nothing from a rejection.
 
 - A failed check MUST return `401`, or `403` when the caller is authenticated but not permitted.
-- Responses MUST NOT reveal which check failed.
+- Responses MUST NOT reveal which check failed. Under `DPoP`, the only distinctions are the two that [[!RFC9449]] registers: a failed proof and a missing or stale nonce ([[#dpop-binding-verification]]).
 - Verifiers SHOULD log the failing check, the `kid` and the `jti`, and MUST NOT log token contents.
 
 <h2 class="no-num" id="part-extended-profiles">Part II: Extended profiles</h2>
@@ -731,7 +733,8 @@ The thumbprint of this `jwk` is `s4EHiPy3sorcUBc8KQqDLgKEGjNWWcaHNguntrRUBq8`, w
 
 - The proof MUST conform to [[!RFC9449]] section 4.2.
 - `alg` MUST be `ES256`.
-- A new proof MUST be made for every request, and `iat` MUST be within 60 seconds of the server's clock.
+- A new proof MUST be made for every request, and `iat` MUST be within 60 seconds of the server's clock, before or after it.
+- `htm` and `htu` MUST match the request as [[#status-and-scope-conventions]] describes: byte for byte, with the request's query and fragment left out of the comparison.
 - `ath` MUST be present and MUST be the hash of the SSH token being presented.
 - The server MAY require a nonce using the `DPoP-Nonce` header, as [[!RFC9449]] section 8 describes.
 - The `jwk` header is permitted here and nowhere else in this specification.
@@ -739,11 +742,12 @@ The thumbprint of this `jwk` is `s4EHiPy3sorcUBc8KQqDLgKEGjNWWcaHNguntrRUBq8`, w
 
 ## Verification ## {#dpop-binding-verification}
 
-1. Run steps 2 to 5 of [[#ssh-token]] on the SSH token.
-2. Verify the DPoP proof as [[!RFC9449]] section 4.3 requires.
+1. Run steps 2 to 5 of [[#ssh-token-verification]] on the SSH token. The token MUST carry `cnf.jkt`.
+2. The request MUST carry exactly one `DPoP` header field. Verify the proof as [[!RFC9449]] section 4.3 requires, with the rules of [[#dpop-binding-dpop-proof]]: `ath` MUST be present and equal the hash of the SSH token in `Authorization`, and `htm` and `htu` are compared byte for byte.
 3. The thumbprint of the proof's `jwk` MUST equal the token's `cnf.jkt`.
 
-- Servers SHOULD keep a short `jti` record for DPoP proofs.
+- Servers SHOULD keep a short `jti` record for DPoP proofs, until the proof's `iat` plus 60 seconds.
+- A proof that fails is reported as `error="invalid_dpop_proof"`, and a proof without a nonce the server currently accepts as `error="use_dpop_nonce"` with a fresh `DPoP-Nonce` header ([[!RFC9449]] sections 7.1 and 9). Every other failure is `error="invalid_token"`, as under `Bearer`.
 - Where server metadata is published ([[#server-key-publication]]), it MUST list `dpop_signing_alg_values_supported` as `["ES256"]`.
 
 # mTLS binding profile # {#mtls-binding}
@@ -781,6 +785,9 @@ A token bound to a TLS client certificate is accepted only on a connection authe
 
 - The certificate MUST be self-signed, with an ECDSA P-256 key.
 - Servers MUST NOT validate a certificate chain or any name in the certificate. Only its hash and public key matter.
+- The public key is read from `subjectPublicKeyInfo`, which MUST be `id-ecPublicKey` with the `prime256v1` curve and an uncompressed point ([[!RFC5480]]). A bound token MUST be rejected when the connection's certificate is not DER or holds any other key.
+- Servers need not verify the certificate's self-signature.
+  <span class="rationale">the TLS handshake already proved that the client holds the certificate's key, and the self-signature adds nothing to that.</span>
 - On an enrolled machine, the certificate's key MUST be the P-256 half of the device key.
 - For a device or sudo token, the server MUST also check that the certificate's public key equals the pinned P-256 key.
   <span class="rationale">TLS 1.3 prefixes what the client signs with its own context string, so handshake signatures cannot be confused with token signatures. Reusing the hardware key keeps TLS hardware-bound without another key to enroll.</span>
@@ -1549,7 +1556,8 @@ The JOSE surface here is small enough to hand-roll; the cryptography comes from 
 - Mainstream JOSE crates have closed algorithm sets and cannot express the composite `alg` values. Do not build on them.
 - Test vectors SHOULD be generated once and shared between the client and server implementations.
 - DNS lookups need a resolver library that validates DNSSEC locally and can query CERT, TLSA and HTTPS records over TCP or DNS over HTTPS. `hickory-resolver` is the candidate; check its DNSSEC validation and large-record handling before committing.
-- Tier 2 proofs are standard DPoP, so the server can verify them with an existing DPoP library. Only the SSH token's signature needs Elide code.
+- Tier 2 proofs are standard DPoP, so the server can verify them with an existing DPoP library, provided it compares `htm` and `htu` byte for byte and requires `ath`. Only the SSH token's signature needs Elide code. Keris verifies proofs itself, with `p256`.
+- The mTLS profile needs only the certificate's hash and P-256 key, so Keris reads the key with a short walk of the DER to `subjectPublicKeyInfo` instead of an X.509 crate.
 - The [[!RFC9421]] signature base is simple to build by hand. Share its test vectors between client and server, since a one-byte difference fails verification.
 - For the mTLS profile, the TLS stack must let the handshake signature come from the Secure Enclave or TPM. `rustls` supports a custom signing key; check it against the hardware signing APIs on each platform.
 - The `jti` record needs only set-if-absent with an expiry. Any shared key-value store with that operation is enough.

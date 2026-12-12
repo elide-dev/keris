@@ -7,7 +7,9 @@
 use std::sync::LazyLock;
 
 use keris_core::{CompositePublicKey, KeyRole, Subject};
-use keris_verifier::{Context, DeviceToken, HttpRequest, MlDsaBackend, PinnedKey, SudoToken, TokenType, classify};
+use keris_verifier::{
+  ClientCertificate, Context, DeviceToken, HttpRequest, MlDsaBackend, PinnedKey, SudoToken, TokenType, classify,
+};
 use libfuzzer_sys::fuzz_target;
 
 const VECTORS: &str = include_str!("../../vectors/elide-cloud-token-vectors.json");
@@ -37,6 +39,13 @@ static DEVICE: LazyLock<CompositePublicKey> =
 static SUDO: LazyLock<CompositePublicKey> =
   LazyLock::new(|| CompositePublicKey::from_json(object("sk").as_bytes()).unwrap());
 
+/// The vector client certificate, for the certificate-bound device token.
+static CERTIFICATE: LazyLock<ClientCertificate> = LazyLock::new(|| {
+  let start = VECTORS.find("\"client_cert_header\": \"").unwrap() + 23;
+  let len = VECTORS[start..].find('"').unwrap();
+  ClientCertificate::from_client_cert_header(&VECTORS[start..start + len]).unwrap()
+});
+
 fn pin(key: &CompositePublicKey) -> PinnedKey<'_> {
   PinnedKey {
     key,
@@ -48,7 +57,9 @@ fn pin(key: &CompositePublicKey) -> PinnedKey<'_> {
 
 fuzz_target!(|data: &[u8]| {
   let Ok(token) = core::str::from_utf8(data) else { return };
-  let context = Context::new(IAT, "https://cache.elide.cloud").with_ml_dsa(MlDsaBackend::RustCrypto);
+  let context = Context::new(IAT, "https://cache.elide.cloud")
+    .with_ml_dsa(MlDsaBackend::RustCrypto)
+    .with_client_certificate(&CERTIFICATE);
   let typ = classify("Bearer", token);
   if let Ok(parsed) = DeviceToken::parse(token) {
     assert_eq!(typ, Ok(TokenType::Device));
@@ -56,7 +67,14 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(unconsumed) = parsed.verify(&pin(&DEVICE), &context) {
       let key = unconsumed.replay_key();
       assert!(key.record_until >= IAT);
-      let verified = unconsumed.consumed(true).unwrap();
+      // Only a certificate-bound token may skip the jti record.
+      let verified = match unconsumed.into_reusable() {
+        Ok(verified) => {
+          assert!(verified.claims().cnf.is_some());
+          verified
+        }
+        Err(unconsumed) => unconsumed.consumed(true).unwrap(),
+      };
       assert_eq!(verified.claims().aud, "https://cache.elide.cloud");
     }
   }

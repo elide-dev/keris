@@ -20,13 +20,20 @@
 //!    the `jti` was fresh. Claims are readable only from [`Verified`]. An SSH token needs no
 //!    `jti` record and verifies to [`Verified`] directly.
 //!
+//! Bindings (section "mTLS binding profile" and "DPoP binding profile"): a token bound to a TLS
+//! client certificate verifies only with that [`ClientCertificate`] in the [`Context`], and a
+//! certificate-bound device token may be reused ([`Unconsumed::into_reusable`]). A DPoP-bound
+//! SSH token verifies only under the `DPoP` scheme, with its `DpopProof`, through
+//! `SshToken::verify_dpop`.
+//!
 //! Every failure is a [`VerifyError`], for logs; answer the peer with
 //! [`VerifyError::challenge`] only.
 //!
 //! # Features
 //!
-//! - `ssh`: SSH tokens (tier 1) and SSH-signed enrollment statements, with every SSH key type
-//!   the specification allows (`SshToken`, `SshAccount`, `EnrollmentStatement::verify_ssh`).
+//! - `ssh`: SSH tokens (tier 1), DPoP-bound SSH tokens (tier 2) and SSH-signed enrollment
+//!   statements, with every SSH key type the specification allows (`SshToken`, `SshAccount`,
+//!   `DpopProof`, `EnrollmentStatement::verify_ssh`).
 //!   Renewals signed by the device key need no feature.
 //! - `es384`: the `ES384+ML-DSA-87` composite (Extended level).
 //! - `aws-lc`: ML-DSA-87 verification through AWS-LC instead of the pure-Rust `ml-dsa` crate,
@@ -36,9 +43,12 @@
 
 mod composite;
 mod context;
+#[cfg(feature = "ssh")]
+mod dpop;
 mod enrollment;
 mod error;
 mod ml_dsa;
+mod mtls;
 #[cfg(feature = "ssh")]
 mod ssh;
 #[cfg(feature = "ssh")]
@@ -52,12 +62,15 @@ mod epy;
 mod hpke1;
 
 pub use context::{Context, HttpRequest, PinnedKey};
+#[cfg(feature = "ssh")]
+pub use dpop::{DpopProof, DpopVerified};
 pub use enrollment::{EnrollmentSigner, EnrollmentStatement};
 #[cfg(feature = "epy")]
 pub use epy::{EpyOpenError, OuterToken, PskEntry, SealedPayload, ServerDecryptionKey};
-pub use error::{Challenge, VerifyError};
+pub use error::{Challenge, Scheme, VerifyError};
 pub use keris_core::{Compact, DeviceSecret, FramingError, MAX_TOKEN_BYTES, TokenType};
 pub use ml_dsa::MlDsaBackend;
+pub use mtls::{CertificateError, ClientCertificate, MAX_CERTIFICATE_BYTES};
 #[cfg(feature = "ssh")]
 pub use ssh::{SshAccount, SshToken};
 pub use state::{ReplayKey, Unconsumed, Verified};
@@ -98,15 +111,13 @@ pub(crate) fn framed(token: &str) -> Result<Compact<'_>, VerifyError> {
 /// of acceptable size with a readable `typ`.
 pub fn classify(scheme: &str, token: &str) -> Result<TokenType, VerifyError> {
   let typ = keris_core::peek_type(&framed(token)?).map_err(|_| VerifyError::Malformed)?;
-  let allowed = if scheme.eq_ignore_ascii_case("Bearer") {
-    matches!(
+  let allowed = match Scheme::parse(scheme) {
+    Some(Scheme::Bearer) => matches!(
       typ,
       TokenType::Ssh | TokenType::Device | TokenType::Sudo | TokenType::AccessToken
-    )
-  } else if scheme.eq_ignore_ascii_case("DPoP") {
-    typ == TokenType::Ssh
-  } else {
-    false
+    ),
+    Some(Scheme::Dpop) => typ == TokenType::Ssh,
+    None => false,
   };
   if allowed {
     Ok(typ)

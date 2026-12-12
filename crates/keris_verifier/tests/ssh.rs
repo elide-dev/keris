@@ -343,7 +343,7 @@ fn time_audience_and_binding() {
       Some(VerifyError::Audience)
     );
   }
-  // A DPoP-bound token is refused until its binding is checked.
+  // A DPoP-bound token is refused under Bearer: it needs its proof (tests/dpop.rs).
   let bound = text("/tier2_dpop/bound_ssh_token/token");
   assert_eq!(
     verify(&bound, &keys, &Context::new(IAT, API)).err(),

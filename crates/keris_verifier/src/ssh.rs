@@ -5,6 +5,7 @@ use keris_core::claims::{Claims, SshClaims, Subject};
 use keris_core::{SshFingerprint, SshPublicKey, SshSig, SshsigError, Unverified};
 
 use crate::context::Context;
+use crate::mtls::check_binding;
 use crate::state::Verified;
 use crate::token::decode;
 use crate::{VerifyError, sshsig};
@@ -66,9 +67,10 @@ pub(crate) fn parse_sshsig<C: Claims<Header = keris_core::JwsHeader>>(
 
 /// An SSH token whose header, claims and SSHSIG parsed. **Nothing in it is verified.**
 pub struct SshToken<'a> {
-  token: Unverified<'a, SshClaims>,
-  sig: SshSig,
-  kid: SshFingerprint,
+  pub(crate) raw: &'a str,
+  pub(crate) token: Unverified<'a, SshClaims>,
+  pub(crate) sig: SshSig,
+  pub(crate) kid: SshFingerprint,
 }
 
 impl<'a> SshToken<'a> {
@@ -82,14 +84,14 @@ impl<'a> SshToken<'a> {
   /// [`VerifyError::Algorithm`] (also for an SSHSIG key of another type than `alg`),
   /// [`VerifyError::Signature`] for an SSHSIG in another namespace, or
   /// [`VerifyError::Malformed`].
-  pub fn parse(token: &'a str) -> Result<Self, VerifyError> {
-    let token = decode::<SshClaims>(crate::framed(token)?)?;
+  pub fn parse(raw: &'a str) -> Result<Self, VerifyError> {
+    let token = decode::<SshClaims>(crate::framed(raw)?)?;
     let keris_core::Kid::Ssh(kid) = token.header().kid() else {
       return Err(VerifyError::Malformed);
     };
     let kid = *kid;
     let sig = parse_sshsig(&token)?;
-    Ok(Self { token, sig, kid })
+    Ok(Self { raw, token, sig, kid })
   }
 
   /// The SSH key fingerprint, to find among the account's keys.
@@ -104,26 +106,33 @@ impl<'a> SshToken<'a> {
     self.token.claims().sub
   }
 
-  /// Verifies the token against the account its `sub` names (steps 3 to 6).
+  /// Verifies a token presented under `Bearer` against the account its `sub` names (steps 3
+  /// to 6).
   ///
   /// SSH tokens may be reused until they expire and need no `jti` record, so the result is
-  /// [`Verified`] directly. A token that carries `cnf` is refused: it is bound, and its binding
-  /// is not checked on this path.
+  /// [`Verified`] directly. A token bound to a client certificate (`cnf.x5t#S256`) needs that
+  /// certificate in the [`Context`] (section "mTLS binding profile"). A DPoP-bound token
+  /// (`cnf.jkt`) is refused here: it is accepted only under the `DPoP` scheme, through
+  /// `SshToken::verify_dpop`.
   ///
   /// # Errors
   ///
   /// Returns the [`VerifyError`] of the first check that fails.
   pub fn verify(self, account: &SshAccount<'_>, context: &Context<'_>) -> Result<Verified<SshClaims>, VerifyError> {
+    self.check(account, context)?;
+    let (header, claims, _) = self.token.into_parts();
+    check_binding(claims.cnf.as_ref(), context, None)?;
+    Ok(Verified::new(header, claims))
+  }
+
+  /// Steps 3 to 5, shared with the DPoP path: the account, the signature, `aud` and the time
+  /// window, with the lifetime the token's binding allows.
+  pub(crate) fn check(&self, account: &SshAccount<'_>, context: &Context<'_>) -> Result<(), VerifyError> {
     let claims = self.token.claims();
     account.check_identity(claims.sub, &claims.preferred_username)?;
     account.check_signature(&self.kid, &self.sig, self.token.signing_input().as_bytes())?;
-    let (header, claims, _) = self.token.into_parts();
     context.check_audience(&claims.aud)?;
-    context.check_time(claims.iat, claims.exp, claims.max_lifetime())?;
-    if claims.cnf.is_some() {
-      return Err(VerifyError::Binding);
-    }
-    Ok(Verified::new(header, claims))
+    context.check_time(claims.iat, claims.exp, claims.max_lifetime())
   }
 }
 

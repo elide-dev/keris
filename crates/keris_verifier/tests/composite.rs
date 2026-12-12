@@ -394,7 +394,7 @@ fn the_ml_dsa_context_separates_token_types() {
 
 #[test]
 #[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
-fn a_bound_token_is_refused_on_the_unbound_path() {
+fn a_bound_token_without_its_certificate_is_refused() {
   let device_key = key(KeyRole::Device);
   let token = token("/mtls/bound_device_token/token");
   let aud = vectors()["mtls"]["bound_device_token"]["payload"]["aud"]
