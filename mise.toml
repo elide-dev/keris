@@ -128,10 +128,12 @@ run = [{ task = "wasm:test:node" }, { task = "wasm:test:workerd" }, { task = "wa
 description = "Run the library crates' tests under Miri on the host target"
 # Miri does not pass the host environment to the program it runs, so `PROPTEST_CASES` would not
 # reach the tests: the property tests set their case count under `cfg(miri)` instead.
+# CI splits each target across runners with MIRI_PARTITION (a nextest partition such as
+# `hash:1/2`); locally the whole set runs.
 env = { MIRIFLAGS = "-Zmiri-strict-provenance" }
 run = [
   "rustup toolchain install $KERIS_NIGHTLY --profile minimal --component miri,rust-src",
-  "cargo +$KERIS_NIGHTLY miri nextest run --workspace --exclude keris_cli --all-features --locked",
+  "cargo +$KERIS_NIGHTLY miri nextest run --workspace --exclude keris_cli --all-features --locked --partition ${MIRI_PARTITION:-hash:1/1}",
 ]
 
 [tasks."miri:32"]
@@ -141,7 +143,7 @@ env = { MIRIFLAGS = "-Zmiri-strict-provenance" }
 # its arithmetic and layout differ from a 64-bit host.
 run = [
   "rustup toolchain install $KERIS_NIGHTLY --profile minimal --component miri,rust-src",
-  "cargo +$KERIS_NIGHTLY miri nextest run --workspace --exclude keris_cli --all-features --locked --target i686-unknown-linux-gnu",
+  "cargo +$KERIS_NIGHTLY miri nextest run --workspace --exclude keris_cli --all-features --locked --target i686-unknown-linux-gnu --partition ${MIRI_PARTITION:-hash:1/1}",
 ]
 
 [tasks.miri]
