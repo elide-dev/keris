@@ -12,6 +12,9 @@
 //! - JSON Web Keys, RFC 7638 thumbprints and composite key identifiers ([`CompositePublicKey`]).
 //! - The SSHSIG wire format and the data an SSH key signs ([`SshSig`], [`signed_data`]).
 //! - Composite signature layout ([`CompositeSignature`]) and ML-DSA context strings.
+//! - The signed server key set ([`SignedKeySet`], [`KeySet`]) and its DNS CERT form.
+//! - HTTP message signatures (RFC 9421): the Structured Fields subset of `Signature-Input` and
+//!   `Signature`, and the signature base ([`signature_base`]).
 //! - DPoP `ath` and mTLS `x5t#S256` values, and `Content-Digest`.
 //! - The `epy` JWE layout, its header and plaintext rules ([`EncryptedPayload`]), and the
 //!   [`DeviceSecret`] that keys it, read from the [`EnrollmentResponse`].
@@ -34,8 +37,10 @@ mod epy;
 mod framing;
 mod hash;
 mod header;
+mod httpsig;
 mod json;
 mod jwk;
+mod keyset;
 mod kid;
 mod sshsig;
 mod token;
@@ -58,7 +63,17 @@ pub use epy::{
 };
 pub use framing::{Compact, FramingError, MAX_ENROLLMENT_BYTES, MAX_TOKEN_BYTES};
 pub use header::{DpopHeader, HeaderError, JwsHeader, ProtectedHeader};
+pub use httpsig::{
+  HttpMessage, HttpSignatureError, MAX_COVERED_COMPONENTS, MAX_SIGNATURE_FIELD_LEN, MAX_SIGNATURE_INPUT_LEN,
+  ParamValue, SIGNATURE_TAG, SignatureParams, parse_signature, parse_signature_input, signature_base, signature_field,
+  signature_input_field,
+};
 pub use jwk::{CompositePublicKey, Curve, EcPublicJwk, KeyError, MlDsa87PublicJwk};
+pub use keyset::{
+  CERT_TYPE_URI_PRIVATE, CERT_URI, EncryptionKey, IssuerKey, KEY_SET_MAX_LIFETIME, KEY_SET_TYPE, KeySet, KeySetError,
+  MAX_KEY_SET_BYTES, MAX_KEY_SET_KEYS, MAX_ROOT_SIGNATURES, ROOT_ML_DSA_CONTEXT, RootAlgorithm, RootKey, RootSignature,
+  SignedKeySet, key_set_from_cert_rdata,
+};
 pub use kid::{CompositeKeyId, KeyRole, Kid, KidError, MAX_SERVER_KID_LEN, ServerKeyId, SshFingerprint};
 pub use sshsig::{
   ENROLL_NAMESPACE, HASH_ALGORITHM, JWT_NAMESPACE, MAX_RSA_BITS, MIN_RSA_BITS, Namespace, SshPublicKey, SshSig,

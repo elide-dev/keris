@@ -103,9 +103,9 @@ use support::{composite_key, round_trip, text, token, tokens, vectors};
 fn every_vector_token_is_well_framed() {
   let mut found = Vec::new();
   tokens(&vectors(), "", &mut found);
-  // Nine, plus an SSH token for each of the six other SSH key types and two FIDO tokens without
-  // user presence.
-  assert_eq!(found.len(), 17, "the vector file holds seventeen tokens and proofs");
+  // Nine, plus an SSH token for each of the six other SSH key types, two FIDO tokens without
+  // user presence, and the token exchange's sudo token and access token.
+  assert_eq!(found.len(), 19, "the vector file holds nineteen tokens and proofs");
   for (path, token) in found {
     assert!(token.len() <= MAX_TOKEN_BYTES, "{path} is over the size limit");
     let compact = Compact::split(&token).unwrap_or_else(|error| panic!("{path}: {error}"));
@@ -142,6 +142,16 @@ fn every_vector_token_round_trips_through_its_types() {
   assert_eq!(bound.max_lifetime(), 86_400);
   assert_eq!(bound.check_lifetime(), Ok(()));
   round_trip::<DpopProofClaims>(&v, "/tier2_dpop/proof");
+  // The token exchange, natively only: under Miri the two composite tokens take the same paths as
+  // the device and sudo tokens above.
+  if !cfg!(miri) {
+    let (_, exchange, _) = round_trip::<SudoClaims>(&v, "/token_exchange/exchange_sudo_token");
+    assert_eq!(exchange.check_lifetime(), Ok(()));
+    let (header, access, _) = round_trip::<AccessTokenClaims>(&v, "/token_exchange/access_token");
+    assert_eq!(access.check_lifetime(), Ok(()));
+    assert_eq!(access.client_id, access.cnf_kid);
+    assert_eq!(header.kid().to_string(), "srv-sig-2026-12");
+  }
   // One SSH token per other SSH key type; its key parses, matches `kid` and `alg`, and is the
   // SSHSIG's key.
   let types = v.pointer("/ssh_key_types").and_then(Value::as_object).unwrap();

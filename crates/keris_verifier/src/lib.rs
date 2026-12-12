@@ -26,6 +26,12 @@
 //! SSH token verifies only under the `DPoP` scheme, with its `DpopProof`, through
 //! `SshToken::verify_dpop`.
 //!
+//! An access token (feature `access`, section "Token exchange profile") takes one more step,
+//! because two keys are looked up: `AccessToken::parse` names the issuer key,
+//! `AccessToken::verify` checks it against a `VerifiedKeySet` and names the device key, and
+//! `IssuedAccessToken::verify_request` checks the request's HTTP message signature by that
+//! pinned key before handing out [`Unconsumed`].
+//!
 //! Every failure is a [`VerifyError`], for logs; answer the peer with
 //! [`VerifyError::challenge`] only.
 //!
@@ -40,13 +46,22 @@
 //!   on targets that can build it; see [`MlDsaBackend`]. Building AWS-LC needs a C compiler and,
 //!   on Windows x86-64, NASM on `PATH`.
 //! - `epy`: opening the encrypted `epy` claim of a verified device token (`SealedPayload`).
+//! - `key-set` (implies `es384`): the signed server key set, verified against the root keys the
+//!   caller ships (`KeySetDocument`, `RootKeys`, `VerifiedKeySet`).
+//! - `access` (implies `key-set`): access tokens of the token exchange profile, with the HTTP
+//!   message signature each request must carry (`AccessToken`, `IssuedAccessToken`,
+//!   `SignedRequest`).
 
+#[cfg(feature = "access")]
+mod access;
 mod composite;
 mod context;
 #[cfg(feature = "ssh")]
 mod dpop;
 mod enrollment;
 mod error;
+#[cfg(feature = "key-set")]
+mod keyset;
 mod ml_dsa;
 mod mtls;
 #[cfg(feature = "ssh")]
@@ -61,6 +76,8 @@ mod epy;
 #[cfg(feature = "epy")]
 mod hpke1;
 
+#[cfg(feature = "access")]
+pub use access::{AccessToken, IssuedAccessToken, SignedRequest};
 pub use context::{Context, HttpRequest, PinnedKey};
 #[cfg(feature = "ssh")]
 pub use dpop::{DpopProof, DpopVerified};
@@ -69,6 +86,8 @@ pub use enrollment::{EnrollmentSigner, EnrollmentStatement};
 pub use epy::{EpyOpenError, OuterToken, PskEntry, SealedPayload, ServerDecryptionKey};
 pub use error::{Challenge, Scheme, VerifyError};
 pub use keris_core::{Compact, DeviceSecret, FramingError, MAX_TOKEN_BYTES, TokenType};
+#[cfg(feature = "key-set")]
+pub use keyset::{KeySetDocument, KeySetError, RootKeys, VerifiedKeySet};
 pub use ml_dsa::MlDsaBackend;
 pub use mtls::{CertificateError, ClientCertificate, MAX_CERTIFICATE_BYTES};
 #[cfg(feature = "ssh")]

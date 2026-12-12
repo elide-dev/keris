@@ -33,6 +33,9 @@ pub enum VerifyError {
   /// `sub` is not the subject the key is enrolled to.
   #[error("subject does not match the key")]
   Subject,
+  /// `iss` is not exactly the expected issuer.
+  #[error("issuer does not match")]
+  Issuer,
   /// `aud` is not exactly this service's identifier.
   #[error("audience does not match")]
   Audience,
@@ -50,6 +53,12 @@ pub enum VerifyError {
   /// The token does not match the request: method, URI, query string or body digest.
   #[error("token does not match the request")]
   Request,
+  /// The request's HTTP message signature (RFC 9421) is missing or not valid: no single
+  /// signature with this specification's `tag`, malformed `Signature-Input` or `Signature`
+  /// fields, missing covered components or parameters, a `created` outside the window, an `alg`
+  /// parameter, a missing nonce, or a signature that does not verify.
+  #[error("HTTP message signature is not valid")]
+  HttpSignature,
   /// The DPoP proof is not valid (RFC 9449 section 4.3): not exactly one `DPoP` field, malformed,
   /// a bad signature, another method or URI, an `iat` outside the window, an `ath` for another
   /// token, or a proof `jti` the caller found already used.
@@ -150,7 +159,7 @@ mod tests {
   #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
   use wasm_bindgen_test::wasm_bindgen_test as test;
 
-  const ALL: [VerifyError; 14] = [
+  const ALL: [VerifyError; 16] = [
     VerifyError::Malformed,
     VerifyError::TooLarge,
     VerifyError::TypeMismatch,
@@ -158,11 +167,13 @@ mod tests {
     VerifyError::UnknownKey,
     VerifyError::Signature,
     VerifyError::Subject,
+    VerifyError::Issuer,
     VerifyError::Audience,
     VerifyError::Time,
     VerifyError::Replay,
     VerifyError::Binding,
     VerifyError::Request,
+    VerifyError::HttpSignature,
     VerifyError::DpopProof,
     VerifyError::DpopNonce,
   ];

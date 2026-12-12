@@ -62,7 +62,7 @@ pub(crate) fn es256(jwk: &EcPublicJwk, message: &[u8], signature: &[u8]) -> bool
 /// ES384: ECDSA P-384 with SHA-384, as [`es256`]. Without the `es384` feature, the algorithm is
 /// not implemented and the token is refused.
 #[cfg(feature = "es384")]
-fn es384(jwk: &EcPublicJwk, message: &[u8], signature: &[u8]) -> Result<bool, VerifyError> {
+pub(crate) fn es384(jwk: &EcPublicJwk, message: &[u8], signature: &[u8]) -> Result<bool, VerifyError> {
   use p384::ecdsa::signature::Verifier as _;
   use p384::ecdsa::{Signature, VerifyingKey};
   if jwk.crv() != Curve::P384 {

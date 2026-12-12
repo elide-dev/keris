@@ -318,6 +318,87 @@ def ssh_type_check(v, present=True):
         der = encode_dss_signature(int.from_bytes(rr, 'big'), int.from_bytes(ss, 'big'))
         ec.EllipticCurvePublicKey.from_encoded_point(c, point).verify(der, signed, ec.ECDSA(h))
 
+# ---- Full: server key publication. The signed key set is a JWS in General JSON Serialization
+# (RFC 7515 section 7.2.1) over a JWK Set plus `iat` and `exp`, with one ES384 and one ML-DSA-87
+# signature by offline root keys. Each root signature's protected header is exactly `typ`, `alg`
+# and `kid`, `kid` is the root key's RFC 7638 thumbprint, and the ML-DSA context is the `typ`.
+def p384(label): return ec.derive_private_key(int.from_bytes(seed384(label),'big') % (N384-1) + 1, ec.SECP384R1())
+def es384_sign(priv, msg):
+    r, s_ = decode_dss_signature(priv.sign(msg, ec.ECDSA(hashes.SHA384()))); return r.to_bytes(48,'big') + s_.to_bytes(48,'big')
+def es384_verify(pub, sig, msg):
+    pub.verify(encode_dss_signature(int.from_bytes(sig[:48],'big'), int.from_bytes(sig[48:],'big')), msg, ec.ECDSA(hashes.SHA384()))
+KS_TYP = 'vnd.elide.cloud#jwks+json'
+root_ec = p384('root es384 key'); root_pq = mldsa.MLDSA87PrivateKey.from_seed_bytes(seed('root ml-dsa-87 key'))
+root_ecj = ec_jwk(root_ec.public_key(), 'P-384', 48); root_pqj = akp_jwk(root_pq.public_key())
+iss_ec = p384('issuer signing key ec'); iss_pq = mldsa.MLDSA87PrivateKey.from_seed_bytes(seed('issuer signing key pq'))
+ISS_KID, COMPOSITE384 = 'srv-sig-2026-12', 'ES384+ML-DSA-87'
+# The signing key's halves share a kid: the EC half carries no alg, as a device key's EC half does,
+# and the AKP half is the registered ML-DSA-87 (RFC 9964 section 3).
+ks_payload = {'keys': [dict(ec_jwk(iss_ec.public_key(), 'P-384', 48), kid=ISS_KID, use='sig'),
+                       {'kty':'AKP','alg':'ML-DSA-87','pub':b64u(iss_pq.public_key().public_bytes_raw()),'kid':ISS_KID,'use':'sig'},
+                       dict(ec_jwk(srv.public_key(), 'P-384', 48), kid='srv-enc-2026-12', use='enc', alg='HPKE-1')],
+              'iat': IAT - 3600, 'exp': IAT - 3600 + 7 * 86400}
+ks_seg = b64u(cj(ks_payload))
+ks_sigs = []
+for alg, kid, sign in [('ES384', b64u(ec_tp(root_ecj)), lambda si: es384_sign(root_ec, si)),
+                       # The JOSE ML-DSA-87 algorithm: the empty context string (RFC 9964 section 5).
+                       ('ML-DSA-87', b64u(akp_tp(root_pqj)), lambda si: root_pq.sign(si))]:
+    prot = b64u(cj({'typ':KS_TYP,'alg':alg,'kid':kid}))
+    ks_sigs.append({'protected':prot,'signature':b64u(sign((prot + '.' + ks_seg).encode()))})
+signed_key_set = cj({'payload':ks_seg,'signatures':ks_sigs}).decode()
+def key_set_check(text):
+    d = json.loads(text); assert list(d) == ['payload','signatures'] and len(d['signatures']) == 2
+    for sig, verify in zip(d['signatures'], [lambda s_, m: es384_verify(root_ec.public_key(), s_, m),
+                                             lambda s_, m: root_pq.public_key().verify(s_, m)]):
+        verify(b64u_dec(sig['signature']), (sig['protected'] + '.' + d['payload']).encode())
+    assert json.loads(b64u_dec(d['payload'])) == ks_payload
+cert_uri = b'https://elide.cloud/spec/signed-jwks/v1'
+out['server_key_set'] = {'note':'Root keys and issuer keys from fixed public seeds: test keys only, never to be trusted.',
+                         'root_keys':{'es384':root_ecj,'ml_dsa_87':root_pqj},
+                         'root_kids':{'es384':b64u(ec_tp(root_ecj)),'ml_dsa_87':b64u(akp_tp(root_pqj))},
+                         'payload':ks_payload,'signed_key_set':signed_key_set,
+                         'cert_rdata_base64':b64(struct.pack('>HHB', 253, 0, 0) + cert_uri + b'\0' + signed_key_set.encode()),
+                         # The private halves, so tests can sign other key sets and access tokens.
+                         'private_keys':{'root_es384_d':b64u(root_ec.private_numbers().private_value.to_bytes(48,'big')),
+                                         'root_ml_dsa_87_seed':b64u(seed('root ml-dsa-87 key')),
+                                         'issuer_es384_d':b64u(iss_ec.private_numbers().private_value.to_bytes(48,'big')),
+                                         'issuer_ml_dsa_87_seed':b64u(seed('issuer signing key pq'))}}
+
+# ---- Full: token exchange. The sudo token in its exchange form, the access token signed by the
+# issuer key above, and the privileged request with its HTTP message signature (RFC 9421), whose
+# signature base is written out here from RFC 9421 section 2.5 independently of the Rust code.
+SCOPE = 'admin:cache.purge'
+xsudo = device_token('https://auth.elide.cloud/token', 60, 'exchange sudo', {'scope':SCOPE}, key=sk, typ='vnd.elide.cloud#sudo+jwt')
+AT_TYP = 'at+jwt'
+ah = {'typ':AT_TYP,'alg':COMPOSITE384,'kid':ISS_KID}
+ap = {'iss':'https://auth.elide.cloud','sub':SUB,'preferred_username':USER,'aud':'https://admin.elide.cloud','client_id':dk.kid,
+      'iat':IAT+5,'exp':IAT+65,'jti':seed('jti access').hex()[:32],'scope':SCOPE,'cnf':{'kid':dk.kid}}
+def issuer_sign(si): return es384_sign(iss_ec, si) + iss_pq.sign(si, context=AT_TYP.encode())
+access = jws(ah, ap, issuer_sign)
+at_si, at_sig = '.'.join(access.split('.')[:2]).encode(), b64u_dec(access.split('.')[2])
+es384_verify(iss_ec.public_key(), at_sig[:96], at_si); iss_pq.public_key().verify(at_sig[96:], at_si, context=AT_TYP.encode())
+HTTPSIG = 'vnd.elide.cloud#httpsig'
+xr_uri, xr_created = 'https://admin.elide.cloud/v1/cache/purge', IAT + 10
+xr_params = ('("@method" "@target-uri" "authorization" "content-digest")'
+             ';created=%d;keyid="%s";tag="vnd.elide.cloud"' % (xr_created, dk.kid))
+xr_base = ('"@method": POST\n'
+           '"@target-uri": ' + xr_uri + '\n'
+           '"authorization": Bearer ' + access + '\n'
+           '"content-digest": ' + cd + '\n'
+           '"@signature-params": ' + xr_params)
+def dk_sign_httpsig(msg):
+    r, s_ = decode_dss_signature(dk.ec.sign(msg, ec.ECDSA(hashes.SHA256())))
+    return r.to_bytes(32,'big') + s_.to_bytes(32,'big') + dk.pq.sign(msg, context=HTTPSIG.encode())
+xr_sig = dk_sign_httpsig(xr_base.encode())
+dk.verify(xr_sig, xr_base.encode(), HTTPSIG)
+out['token_exchange'] = {'exchange_sudo_token':xsudo,
+                         'access_token':{'header':ah,'payload':ap,'token':access},
+                         'request':{'method':'POST','target_uri':xr_uri,'body':body.decode(),'content_digest':cd,
+                                    'authorization':'Bearer ' + access,
+                                    'signature_input':'sig1=' + xr_params,
+                                    'signature':'sig1=:' + b64(xr_sig) + ':',
+                                    'signature_base':xr_base}}
+
 # The ECDSA and ML-DSA signatures above are randomized, so every vector already in the committed
 # file is kept byte for byte and only missing ones are added. KERIS_REGENERATE=1 regenerates
 # them all; KERIS_REGENERATE=name[,name...] regenerates only the named top-level vectors.
@@ -338,6 +419,10 @@ for alg, v in out['ssh_key_types'].items():
     else:
         ssh_type_check(v)
 bound, proof = out['tier2_dpop']['bound_ssh_token']['token'], out['tier2_dpop']['proof']['token']
+key_set_check(out['server_key_set']['signed_key_set'])
+xr = out['token_exchange']['request']
+assert xr['signature_base'].startswith('"@method": POST\n') and xr['authorization'] == 'Bearer ' + out['token_exchange']['access_token']['token']
+dk.verify(base64.b64decode(xr['signature'][len('sig1=:'):-1]), xr['signature_base'].encode(), HTTPSIG)
 
 for k in ['tier1_ssh_token','enrollment_statement','enrollment_pop_device_token','tier3_device_token','tier4_sudo_token']:
     print(k, len(out[k]['token']))

@@ -28,7 +28,8 @@ pub(crate) enum Json {
   /// Any other number: negative, fractional, exponent form or too large.
   OtherNumber,
   String(String),
-  Array,
+  /// The elements, in order.
+  Array(Vec<Self>),
   Object(Object),
 }
 
@@ -84,6 +85,15 @@ impl Object {
     match self.get(name) {
       None => Err(Member::Missing),
       Some(Json::UInt(value)) => Ok(*value),
+      Some(_) => Err(Member::Invalid),
+    }
+  }
+
+  /// An array member that must be present: its elements, in order.
+  pub(crate) fn array(&self, name: &str) -> Result<&[Json], Member> {
+    match self.get(name) {
+      None => Err(Member::Missing),
+      Some(Json::Array(elements)) => Ok(elements),
       Some(_) => Err(Member::Invalid),
     }
   }
@@ -157,9 +167,11 @@ impl<'de> Visitor<'de> for JsonVisitor {
   }
 
   fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Json, A::Error> {
-    // Elements are parsed, so duplicates inside them are still caught, then dropped.
-    while seq.next_element::<Json>()?.is_some() {}
-    Ok(Json::Array)
+    let mut elements = Vec::new();
+    while let Some(element) = seq.next_element::<Json>()? {
+      elements.push(element);
+    }
+    Ok(Json::Array(elements))
   }
 
   fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Json, A::Error> {
@@ -219,6 +231,20 @@ impl ObjectWriter {
     self
   }
 
+  /// An array of objects.
+  pub(crate) fn objects(mut self, name: &str, values: impl IntoIterator<Item = Self>) -> Self {
+    self.key(name);
+    self.buf.push('[');
+    for (index, value) in values.into_iter().enumerate() {
+      if index > 0 {
+        self.buf.push(',');
+      }
+      self.buf.push_str(&value.finish());
+    }
+    self.buf.push(']');
+    self
+  }
+
   pub(crate) fn finish(mut self) -> String {
     self.buf.push('}');
     self.buf
@@ -271,6 +297,12 @@ mod tests {
     assert_eq!(object.str("z"), Err(Member::Missing));
     assert_eq!(object.opt_str("z"), Ok(None));
     assert!(object.object("c").unwrap().contains("d"));
+    let array = object.array("e").unwrap();
+    assert_eq!(array.len(), 2);
+    assert_eq!(array[0], Json::UInt(1));
+    assert!(matches!(&array[1], Json::Object(inner) if inner.contains("f")));
+    assert_eq!(object.array("a"), Err(Member::Invalid));
+    assert_eq!(object.array("z"), Err(Member::Missing));
   }
 
   #[test]
@@ -312,10 +344,13 @@ mod tests {
       .uint("n", 18_446_744_073_709_551_615)
       .opt_str("skip", None)
       .object("o", inner)
+      .objects("l", [ObjectWriter::new(), ObjectWriter::new().uint("i", 1)])
       .finish();
     assert_eq!(
       text,
-      r#"{"z":"a\"b\\c\n\u0001"#.to_owned() + "\u{7f}é/" + r#"","n":18446744073709551615,"o":{"k":"v"}}"#
+      r#"{"z":"a\"b\\c\n\u0001"#.to_owned()
+        + "\u{7f}é/"
+        + r#"","n":18446744073709551615,"o":{"k":"v"},"l":[{},{"i":1}]}"#
     );
     // What is written parses back to the same values.
     let object = parse_object(text.as_bytes()).unwrap();

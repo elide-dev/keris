@@ -13,6 +13,11 @@
 //! 2. `finish` takes the signature, checks its shape against the header, and returns the
 //!    compact token.
 //!
+//! A request made with an access token (section "Using the access token") is signed the same
+//! way: [`RequestSignatureBuilder`] builds the RFC 9421 signature base and `Signature-Input`,
+//! the device key signs the base, and [`UnsignedRequestSignature::finish`] returns both field
+//! values.
+//!
 //! For keys that can sign synchronously, the [`SshSigner`], [`CompositeSigner`] and
 //! [`Es256Signer`] traits and each unsigned token's `sign_with` do both steps at once.
 //!
@@ -40,6 +45,7 @@ mod epy;
 mod error;
 #[cfg(feature = "epy")]
 mod hpke1;
+mod httpsig;
 mod jti;
 mod signer;
 mod ssh;
@@ -55,6 +61,7 @@ pub use enrollment::EnrollmentBuilder;
 #[cfg(feature = "epy")]
 pub use epy::{EPHEMERAL_IKM_LEN, EphemeralKeyMaterial, EpySealer, ServerEncryptionKey};
 pub use error::{MintError, SignerError};
+pub use httpsig::{DEFAULT_SIGNATURE_LABEL, RequestSignature, RequestSignatureBuilder, UnsignedRequestSignature};
 pub use jti::{DpopJti, Jti, MAX_JTI_BYTES, MIN_DPOP_JTI_BYTES, MIN_JTI_BYTES};
 pub use keris_core::{DeviceSecret, MAX_ENROLLMENT_BYTES, MAX_TOKEN_BYTES, TokenType};
 pub use signer::{CompositeSigner, Es256Signer, SshSigner};

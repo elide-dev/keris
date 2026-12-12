@@ -145,7 +145,7 @@ mod tests {
   use wasm_bindgen_test::wasm_bindgen_test as test;
 
   const DIRECT: &str = r#"{"sub":"github:171284","aud":"https://admin.elide.cloud","iat":1797019740,"exp":1797019800,"jti":"e78b7901d00e1d34529b4b6e74ce4f17","htm":"POST","htu":"https://admin.elide.cloud/v1/cache/purge","content_digest":"sha-512=:fcSxdCGgB90A9t9CxcF5+qzjV1+/NppAd+xVFgRE921Pu9IBZhBreN6FLjoG5UrCbbzW3V//b+c9zJyVkqHrsA==:"}"#;
-  const EXCHANGE: &str = r#"{"sub":"github:171284","aud":"https://auth.elide.cloud/token","iat":1797019740,"exp":1797019800,"jti":"7c2e91aa04d54f1bb6e0c3d9a8f71e25","scope":"admin:cache.purge"}"#;
+  const EXCHANGE: &str = r#"{"sub":"github:171284","aud":"https://auth.elide.cloud/token","iat":1797019740,"exp":1797019800,"jti":"8028b6b49edc2c194aa48a6aff48ca14","scope":"admin:cache.purge"}"#;
 
   #[test]
   fn both_forms_round_trip() {

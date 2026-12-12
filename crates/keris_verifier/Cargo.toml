@@ -27,6 +27,12 @@ epy = ["dep:hpke"]
 # inert and verification stays on `ml-dsa`. See `MlDsaBackend`. Building it needs a C compiler and,
 # on Windows x86-64, NASM on PATH (mise.toml installs it there); there is no prebuilt fallback.
 aws-lc = ["dep:aws-lc-rs"]
+# Verifying the signed server key set against the root keys shipped in the binary (section
+# "Server key publication profile"): the `ES384` root signature needs P-384.
+key-set = ["es384"]
+# Access tokens and the HTTP message signature that must accompany them (section "Token exchange
+# profile"), with the issuer keys from a verified key set.
+access = ["key-set"]
 
 [dependencies]
 keris_core.workspace = true

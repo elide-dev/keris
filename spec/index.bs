@@ -203,8 +203,10 @@ A deployment starts at the Core and adds profiles one at a time. Each profile li
 - Profiles add only registered fields: `DPoP` ([[!RFC9449]]), `Signature-Input` and `Signature` ([[!RFC9421]]), and `Client-Cert` ([[!RFC9440]]). `Content-Digest` ([[!RFC9530]]) is used at the Core.
 - This specification defines no header fields of its own.
 - Authentication failures MUST be reported with `WWW-Authenticate`, using the challenged scheme's registered error codes.
-- Servers and proxies MUST accept a single header value of at least 12 KB and at least 24 KB of request headers in total.
-  <span class="rationale">ML-DSA-87 signatures are 4,627 bytes, so a device or sudo token is about 6.7 KB. Common defaults of 8 KB are too small.</span>
+- Servers and proxies MUST accept a single header value of at least 16 KB and at least 32 KB of request headers in total.
+  <span class="rationale">ML-DSA-87 signatures are 4,627 bytes, so a device or sudo token is about 6.7 KB. Common defaults of 8 KB are too small. The largest request is one made with an access token ([[#token-exchange-using-the-access-token]]): at the limits below, `Authorization` (up to 12 KB), `Signature` (up to 16 KB), `Signature-Input` (up to 2 KB) and `Content-Digest` come to about 30.1 KB.</span>
+- A `Signature-Input` value MUST NOT exceed 2 KB and a `Signature` value MUST NOT exceed 16 KB, each counting all of its field lines together. Servers MUST reject a larger one before parsing it.
+  <span class="rationale">one composite signature is 6,256 base64 characters. 16 KB leaves room for a second signature that an intermediary adds beside this specification's.</span>
 - Servers MUST reject any single token larger than 12 KB before parsing it, except an enrollment statement.
 - An enrollment statement MUST NOT exceed 24 KB. The enrollment endpoint MUST reject a body larger than 24 KB before parsing it, and MUST reject a token larger than 12 KB whose `typ` is not `vnd.elide.cloud#enroll+jwt`.
   <span class="rationale">an enrollment statement travels in a request body, never in a header. A renewal signed by the device key carries two composite public keys and a composite signature, about 16.5 KB.</span>
@@ -983,7 +985,7 @@ The sudo token is as in [[#sudo-token]], with three differences: `aud` is the is
   "aud": "https://auth.elide.cloud/token",
   "iat": 1797019740,
   "exp": 1797019800,
-  "jti": "7c2e91aa04d54f1bb6e0c3d9a8f71e25",
+  "jti": "8028b6b49edc2c194aa48a6aff48ca14",
   "scope": "admin:cache.purge"
 }
 ```
@@ -1025,7 +1027,7 @@ The exchange follows OAuth 2.0 Token Exchange ([[!RFC8693]]).
   "client_id": "dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg",
   "iat": 1797019745,
   "exp": 1797019805,
-  "jti": "e91b5d7733a94c0c9a2f6b8e14d0c7aa",
+  "jti": "c8fdf63c9743a5e427f43152a9305818",
   "scope": "admin:cache.purge",
   "cnf": { "kid": "dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg" }
 }
@@ -1046,14 +1048,19 @@ The exchange follows OAuth 2.0 Token Exchange ([[!RFC8693]]).
 
 - An access token authorizes exactly one request. The resource server MUST record its `jti` until `exp` plus 60 seconds and MUST reject a second use.
   <span class="rationale">a privileged token that works once cannot be replayed or quietly reused. The cost is one exchange, and one user-presence approval, per privileged operation.</span>
+- The request MUST carry exactly one `Authorization` field: `Bearer`, then the access token.
 - The request MUST carry an HTTP message signature ([[!RFC9421]]) made with the device key named in `cnf.kid`.
+- Exactly one `Signature-Input` member MUST have the `tag` `vnd.elide.cloud`. Its label is the client's choice; `sig1` is conventional. A verifier MUST check that member and the `Signature` member with the same label, MUST reject a request with no such member or more than one, and MUST ignore members with other tags.
+  <span class="rationale">an intermediary may add its own signature beside this one, as [[!RFC9421]] section 4.3 allows; the tag says which signature is this specification's.</span>
 - The covered components MUST include `@method`, `@target-uri` and `authorization`, and MUST include `content-digest` when the request has a body.
-- A request with a body MUST carry `Content-Digest` using `sha-512` ([[!RFC9530]]).
-- The signature parameters MUST include `created`, `keyid` and `tag`.
+- Covered components MUST NOT carry component parameters (`sf`, `key`, `bs`, `req`, `tr`). Verifiers MUST reject them.
+- A request with a body MUST carry exactly one `Content-Digest` field using `sha-512` ([[!RFC9530]]). A request without a body MUST NOT carry `Content-Digest`.
+- The signature parameters MUST include `created`, `keyid` and `tag`, and MAY include `nonce` and `expires`. A verifier MUST reject any other parameter.
   - `keyid` MUST equal the access token's `cnf.kid`.
   - `tag` MUST be `vnd.elide.cloud`.
   - `created` MUST be within 60 seconds of the server's clock.
-- The `alg` parameter MUST be omitted. The algorithm is the one pinned for the key.
+  - Clients need not send `expires`: `created` and the 60-second window already bound the signature's life. A verifier MUST reject a signature whose `expires` is more than 60 seconds in the past.
+- The `alg` parameter MUST be omitted, and verifiers MUST reject a signature that has one. The algorithm is the one pinned for the key.
   <span class="rationale">[[!RFC9421]] lets the key determine the algorithm, so the composite signature needs no registry entry.</span>
 - The signature value MUST be the composite signature of [[#device-token]], computed over the [[!RFC9421]] signature base.
 - The ML-DSA part MUST use the context string `vnd.elide.cloud#httpsig`.
@@ -1063,13 +1070,18 @@ The exchange follows OAuth 2.0 Token Exchange ([[!RFC8693]]).
 ## Verification ## {#token-exchange-verification}
 
 1. `typ` MUST be `at+jwt` and `alg` MUST be `ES384+ML-DSA-87`.
-2. Verify both signature parts against the issuer keys for `kid`, taken from a verified key set ([[#server-key-publication]]).
-3. `iss`, `aud`, `iat` and `exp` MUST be valid, with at most 60 seconds of clock skew.
+2. Verify both signature parts against the issuer key for `kid`, taken from a verified key set ([[#server-key-publication]]) that is not more than 60 seconds past its `exp`.
+3. `iss` MUST equal the issuer identifier byte for byte. `aud`, `iat` and `exp` MUST be valid, with at most 60 seconds of clock skew, and `exp` MUST be no more than 60 seconds after `iat`.
 4. `cnf` MUST be exactly `kid`, a `dk:` key ID, and `client_id` MUST equal `cnf.kid`.
-5. Verify the HTTP message signature: `keyid` equals `cnf.kid`, the key is pinned and not revoked, the covered components and `created` are valid, and both signature parts verify.
-6. If the request has a body, recompute `Content-Digest` and compare.
-7. `jti` MUST be unused. Record it until `exp` plus 60 seconds.
-8. The requested operation MUST be covered by `scope`.
+5. `Signature-Input` and `Signature` MUST be within their size limits and MUST parse. Take the one `Signature-Input` member tagged `vnd.elide.cloud` and the `Signature` member with its label.
+6. `keyid` MUST equal `cnf.kid`.
+7. Look up the device key `cnf.kid` in the [=pin store=]. It MUST be pinned, not revoked and not expired, and the access token's `sub` MUST be the account it is pinned to.
+8. The covered components and parameters MUST be as [[#token-exchange-using-the-access-token]] requires: no `alg`, `created` within 60 seconds, `expires` not passed, and, when the server demanded one, its `nonce`.
+9. `Authorization` MUST be exactly one field carrying this access token under `Bearer`.
+10. Both signature parts MUST verify over the [[!RFC9421]] signature base, the ML-DSA part with the context string `vnd.elide.cloud#httpsig`.
+11. With a body, `Content-Digest` MUST equal the recomputed `sha-512` digest of the body. Without one, there MUST be no `Content-Digest`.
+12. `jti` MUST be unused. Record it until `exp` plus 60 seconds.
+13. The requested operation MUST be covered by `scope`.
 
 # Server key publication profile # {#server-key-publication}
 
@@ -1108,27 +1120,39 @@ Server public keys are published over HTTPS at a well-known location and signed 
     <tr><th>Key</th><th><code>kty</code></th><th><code>use</code></th><th><code>alg</code></th></tr>
   </thead>
   <tbody>
-    <tr><td>Access token signing, classical half</td><td><code>EC</code> (P-384)</td><td><code>sig</code></td><td><code>ES384+ML-DSA-87</code></td></tr>
-    <tr><td>Access token signing, post-quantum half</td><td><code>AKP</code></td><td><code>sig</code></td><td><code>ES384+ML-DSA-87</code></td></tr>
+    <tr><td>Access token signing, classical half</td><td><code>EC</code> (P-384)</td><td><code>sig</code></td><td>None</td></tr>
+    <tr><td>Access token signing, post-quantum half</td><td><code>AKP</code></td><td><code>sig</code></td><td><code>ML-DSA-87</code></td></tr>
     <tr><td><code>epy</code> encryption</td><td><code>EC</code> (P-384)</td><td><code>enc</code></td><td><code>HPKE-1</code></td></tr>
   </tbody>
 </table>
 </div>
 
-- The two halves of the signing key MUST share one `kid`.
-- Every key MUST carry `kid`, `use` and `alg`.
-- The key set MUST contain public keys only.
+- The key set MUST be a JWK Set ([[!RFC7517]] section 5) whose `keys` member holds only the three kinds of key in the table. A verifier MUST reject a set that holds any other kind.
+- Every key MUST carry `kid` and `use`. The `epy` encryption key MUST carry `alg` `HPKE-1`, and the post-quantum half of a signing key MUST carry `alg` `ML-DSA-87`, which [[!RFC9964]] section 3 requires of every `AKP` key.
+- The classical half of a signing key MUST NOT carry `alg`.
+  <span class="rationale">its algorithm is the composite's, and an EC key that said `ES384` would let a generic JOSE library accept a classical-only signature with it. Device keys publish their EC half the same way, in the enrollment statement.</span>
+- The two halves of a signing key MUST share one `kid`, and each signing `kid` MUST have exactly one `EC` half on P-384 and one `AKP` half. Together they are the `ES384+ML-DSA-87` composite key that verifies access tokens.
+- Every `kid` MUST be unique within the set, except that the two halves of one signing key share theirs.
+- A `kid` MUST be at most 128 characters and MUST NOT begin with `dk:`, `sk:` or `SHA256:`, so that it cannot be taken for a client key ID.
+- The key set MUST contain public keys only. A verifier MUST reject a set in which any key carries a private member (`d` or `priv`).
+- Verifiers MUST ignore JWK members and key set members this specification does not define.
 - A key MUST be used for exactly one purpose.
 
 ## Root of trust ## {#server-key-publication-root-of-trust}
 
-- The document at `signed_jwks_uri` MUST be a JWS in General JSON Serialization whose payload is the key set plus `iat` and `exp`.
-- It MUST carry two signatures from offline root keys: one `ES384` and one `ML-DSA-87`.
-- The root public keys MUST ship inside the client and server binaries.
-- Verifiers MUST check both signatures before using any server key, and MUST reject a set past its `exp`.
-- `exp` MUST be no more than 7 days after `iat`.
+- The document at `signed_jwks_uri` MUST be a JWS in General JSON Serialization ([[!RFC7515]] section 7.2.1) whose payload is the key set, a JWK Set with two more members: `iat` and `exp`, integers in seconds since the epoch.
+- The document MUST have exactly the members `payload` and `signatures`, and each signature exactly `protected` and `signature`. An unprotected `header` MUST NOT be used.
+- Each protected header MUST be exactly `typ`, `alg` and `kid`. `typ` MUST be `vnd.elide.cloud#jwks+json`, `alg` MUST be `ES384` or `ML-DSA-87`, and `kid` MUST be the root public key's JWK thumbprint ([[!RFC7638]]), base64url-encoded.
+- It MUST carry two signatures from offline root keys, one `ES384` and one `ML-DSA-87`, and MAY carry up to four during a root rotation. A verifier MUST reject a document with more than four.
+- The `ML-DSA-87` root signature MUST use the empty context string, as [[!RFC9964]] section 5 requires of the JOSE algorithm `ML-DSA-87`. It is the one ML-DSA signature in this specification with an empty context.
+  <span class="rationale">the root signature is a plain JWS, so standard JOSE tooling or an HSM can make it offline. The signed `typ` separates it from every other signature of this specification, each of which uses a context string of its own.</span>
+- The root public keys MUST ship inside the client and server binaries, at least one of each algorithm.
+- A verifier MUST accept a set only if at least one signature by a configured `ES384` root and one by a configured `ML-DSA-87` root verify. It MUST reject the set if any signature by a configured root fails, and MUST ignore signatures whose `kid` names no configured root.
+- Verifiers MUST check the signatures before using any server key, and MUST reject a set whose `exp` is more than 60 seconds past or whose `iat` is more than 60 seconds in the future.
+- `exp` MUST be after `iat`, and no more than 7 days after it.
   <span class="rationale">TLS certificates and DNSSEC are both classical. A root key baked into the binary keeps server keys trustworthy even if those fall, and two signatures keep the no-single-algorithm rule.</span>
-- A new root key MUST be introduced by a client release and MUST be cross-signed by the current roots.
+- The document MUST NOT exceed 32 KB, and its key set MUST hold between one and eight keys, the two halves of a signing key counting as two. Verifiers MUST reject a larger document before parsing it.
+- A new root key MUST be introduced by a client release and MUST be cross-signed by the current roots: the set carries the signatures of both, so binaries that know either pair accept it.
 - The plain `jwks_uri` document is for tooling and debugging. Elide clients and servers MUST NOT trust it alone.
 
 ## Rotation and caching ## {#server-key-publication-rotation-and-caching}
@@ -1163,11 +1187,11 @@ Server public keys are published over HTTPS at a well-known location and signed 
 ### CERT: the key set in DNS ### {#dns-cert}
 
 - The CERT record MUST use certificate type 253 (URI private), with the algorithm and key tag fields set to zero.
-- The certificate field MUST be the null-terminated URI `https://elide.cloud/spec/signed-jwks/v1`, followed by the exact bytes served at `signed_jwks_uri`.
+- The certificate field MUST be the null-terminated URI `https://elide.cloud/spec/signed-jwks/v1`, followed by the exact bytes served at `signed_jwks_uri`. The RDATA is therefore the type (2 octets, 253), the key tag (2 octets, 0), the algorithm (1 octet, 0), the URI, one zero octet, and the document.
 - Clients MAY fetch the DNS copy and compare it with the HTTPS copy.
 - A client that finds a difference MAY reject the key set or MAY continue and report it. The choice is client policy.
 - A client that uses the DNS copy MUST verify its root signatures exactly as on the HTTPS copy.
-- Clients MUST reject a key set, from either channel, whose `iat` is older than the last one they accepted.
+- Clients MUST reject a key set, from either channel, whose `iat` is earlier than that of the last one they accepted. A set with the same `iat` MAY be accepted.
   <span class="rationale">when checked, the DNS copy means an attacker must compromise the web host and the DNS zone at once to substitute keys. The root signatures remain the actual guarantee.</span>
 - The record is about 10 KB, so it MUST be queried over TCP, DNS over TLS or DNS over HTTPS.
 - CERT is the standard record for application keys. TLSA cannot carry these keys, because it only describes TLS endpoints.
@@ -1199,12 +1223,12 @@ Server public keys are published over HTTPS at a well-known location and signed 
 
 <em>This section is non-normative.</em>
 
-The Core and Extended examples below use real values: every token was generated with throwaway keys and its signature verified. The complete tokens are in <a href="vectors/elide-cloud-token-vectors.json"><code>elide-cloud-token-vectors.json</code></a>, published beside this document.
+The examples below use real values: every token was generated with throwaway keys and its signature verified. The complete tokens are in <a href="vectors/elide-cloud-token-vectors.json"><code>elide-cloud-token-vectors.json</code></a>, published beside this document.
 
 - The SSH token and the DPoP proof are shown whole. Tokens with an ML-DSA signature are about 6.6 KB, so their signature is cut in the middle with `...`; the header and payload are complete.
 - Long values are wrapped here for reading. On the wire each header is one line.
 - The vectors were generated from this document's rules, not by a reference implementation. A disagreement with an implementation is a question to resolve, not automatically a bug in the implementation.
-- The Full-level token exchange example uses placeholder signatures and is not in the vector file. The vector file does hold an encrypted payload (`epy`) vector, with its server key, device secret and ephemeral key material, made by an HPKE implementation written from [[!RFC9180]] independently of any HPKE library.
+- The Full-level token exchange is in the vector file too: the signed server key set with its root keys, the sudo token for the exchange, the access token, and the signed request with its [[!RFC9421]] signature base, which the script writes out independently of any HTTP message signature library. The vector file also holds an encrypted payload (`epy`) vector, with its server key, device secret and ephemeral key material, made by an HPKE implementation written from [[!RFC9180]] independently of any HPKE library.
 
 The test SSH public key, registered to the example account:
 
@@ -1417,7 +1441,7 @@ Host: auth.elide.cloud
 Content-Type: application/x-www-form-urlencoded
 
 grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange
-&subject_token=eyJ0eXAiOiJ2bmQuZWxpZGUuY2xvdWQjc3Vkbytqd3QiLCJhbGciOiJFUzI1NitNTC1EU0EtODciLCJraWQiOiJzazo...
+&subject_token=eyJ0eXAiOiJ2bmQuZWxpZGUuY2xvdWQjc3Vkbytqd3QiLCJhbGciOiJFUzI1NitNTC1EU0EtODciLCJraWQiOiJzazptZWxYLS1HVTFSaENCS3...
 &subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt
 &scope=admin%3Acache.purge
 ```
@@ -1447,7 +1471,7 @@ Content-Length: 44
 Content-Digest: sha-512=:fcSxdCGgB90A9t9CxcF5+qzjV1+/NppAd+xVFgRE921Pu9IBZhBreN6FLjoG5UrCbbzW3V//b+c9zJyVkqHrsA==:
 Signature-Input: sig1=("@method" "@target-uri" "authorization" "content-digest");
     created=1797019750;keyid="dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg";tag="vnd.elide.cloud"
-Signature: sig1=:k7Jq2c...3wA=:
+Signature: sig1=:d2ah6e...uMzk=:
 
 {"project":"elide-dev/elide","prefix":"ci/"}
 ```

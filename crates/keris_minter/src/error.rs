@@ -50,6 +50,10 @@ pub enum MintError {
   /// wrong namespace or key, or a signer whose key is not the one in the header.
   #[error("signature does not fit the token")]
   Signature,
+  /// A request cannot be signed: it lacks a field the signature must cover, a covered value is
+  /// not printable ASCII, or the label or nonce cannot be written as a Structured Field.
+  #[error("request cannot be signed")]
+  HttpSignature,
   /// The finished token exceeds the size limit for its type: `MAX_ENROLLMENT_BYTES` for an
   /// enrollment statement, `MAX_TOKEN_BYTES` for every other.
   #[error("token exceeds the size limit")]

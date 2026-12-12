@@ -104,7 +104,7 @@ mod tests {
   #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
   use wasm_bindgen_test::wasm_bindgen_test as test;
 
-  const ACCESS: &str = r#"{"iss":"https://auth.elide.cloud","sub":"github:171284","preferred_username":"sgammon","aud":"https://admin.elide.cloud","client_id":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg","iat":1797019745,"exp":1797019805,"jti":"e91b5d7733a94c0c9a2f6b8e14d0c7aa","scope":"admin:cache.purge","cnf":{"kid":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg"}}"#;
+  const ACCESS: &str = r#"{"iss":"https://auth.elide.cloud","sub":"github:171284","preferred_username":"sgammon","aud":"https://admin.elide.cloud","client_id":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg","iat":1797019745,"exp":1797019805,"jti":"c8fdf63c9743a5e427f43152a9305818","scope":"admin:cache.purge","cnf":{"kid":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg"}}"#;
 
   #[test]
   fn specification_example_round_trips() {
