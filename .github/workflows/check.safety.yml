@@ -10,18 +10,18 @@ permissions:
   contents: read
 jobs:
   miri:
-    name: Miri (${{ matrix.leg }}, ${{ matrix.shard }}/2)
+    name: Miri (${{ matrix.leg }}, ${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
-    # A shard takes 10 to 13 minutes on a hosted runner; the limit leaves room without hiding
-    # a hang.
+    # A shard takes about 10 minutes on a hosted runner, which gives Miri two cores' worth of
+    # progress; the limit leaves room without hiding a hang.
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         # The host target, and i686 for WASM's 32-bit pointers.
         leg: [host, "32"]
-        # Miri is slow enough that each target's tests are split over two runners.
-        shard: [1, 2]
+        # Miri is slow enough that each target's tests are split over three runners.
+        shard: [1, 2, 3]
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -39,7 +39,7 @@ jobs:
       - name: Run the pure-Rust tests under Miri
         env:
           LEG: ${{ matrix.leg }}
-          MIRI_PARTITION: hash:${{ matrix.shard }}/2
+          MIRI_PARTITION: hash:${{ matrix.shard }}/3
         run: mise run "miri:$LEG"
   fuzz:
     name: Fuzz
