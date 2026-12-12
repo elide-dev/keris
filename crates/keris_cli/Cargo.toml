@@ -15,13 +15,32 @@ name = "keris"
 path = "src/main.rs"
 bench = false
 
+[features]
+default = []
+# `--key test:<file>`: device, sudo and DPoP keys held in a file, from keris_minter's test-only
+# software keys. The specification forbids enrolling software keys, so a build with this feature is
+# for testing the specification end to end and nothing else: every run that uses such a key says
+# so on standard error. Never enable it in a release build.
+insecure-test-keys = ["keris_minter/software-keys"]
+
 [dependencies]
-keris_issuer.workspace = true
-keris_verifier.workspace = true
+keris_core.workspace = true
+keris_verifier = { workspace = true, features = ["ssh", "es384", "epy", "access"] }
+keris_minter = { workspace = true, features = ["epy"] }
+keris_issuer = { workspace = true, features = ["software-signer"] }
 usage-rs.workspace = true
+serde_json.workspace = true
+base64ct.workspace = true
+getrandom.workspace = true
+zeroize = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
 assert_cmd.workspace = true
+serde_json.workspace = true
+
+[[test]]
+name = "flows"
+required-features = ["insecure-test-keys"]
 
 [lints]
 workspace = true

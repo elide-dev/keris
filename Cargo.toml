@@ -18,6 +18,7 @@ keywords = ["jwt", "jws", "post-quantum", "ssh", "elide"]
 keris_core = { path = "crates/keris_core", version = "0.1.0" }
 keris_verifier = { path = "crates/keris_verifier", version = "0.1.0" }
 keris_issuer = { path = "crates/keris_issuer", version = "0.1.0" }
+keris_minter = { path = "crates/keris_minter", version = "0.1.0" }
 
 thiserror = { version = "2.0.21" }
 # keris_core: JSON for headers and claims, base64 and SHA-2 for encodings and thumbprints.
