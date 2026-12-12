@@ -1,0 +1,1 @@
+{"typ":"dpop+jwt","alg":"ES256","jwk":{"kty":"EC","crv":"P-256","x":"hepf5jh-DT3pYvxbwMdsBypAY86EA3Drvkbf414cw90","y":"fhxa2onOlLWlXSy1yHBBsY17-0yvig0AQgn1Gd-EgOA"}}

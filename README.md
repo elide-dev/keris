@@ -15,15 +15,15 @@ Developer authentication for Elide Cloud: tokens signed with a developer's SSH k
 
 | Crate | What it is |
 | --- | --- |
-| `keris_core` | Token types, JWS framing and limits shared by both sides. Rust library only; no I/O, no signing, no verification. |
-| `keris_verifier` | The server side. Depends on `keris_core` only and contains no signing code. |
-| `keris_minter` | The client side. Depends on `keris_core` only. |
+| `keris_core` | Everything both sides must agree on byte for byte: JWS framing and limits, the `alg` allowlist, typed headers and claims for every token, JWKs, thumbprints and key IDs, the SSHSIG wire format, composite signature layout, DPoP and mTLS binding values, `Content-Digest`, the `epy` layout and the device secret type. Rust library only; no I/O, no signing, no verification, no encryption. |
+| `keris_verifier` | The server side. Depends on `keris_core` only and contains no signing code. So far only opening the `epy` claim exists, behind the `epy` feature; token verification does not. |
+| `keris_minter` | The client side: builders for every client-minted token, with two-step signing for hardware keys and SSH agents. Depends on `keris_core` only. The `epy` feature seals private claims into a device token with HPKE-1. The `software-keys` feature adds software keys for tests; never enable it in a release build. |
 | `keris_issuer` | Server-side issuance: accepting enrollments and exchanging sudo tokens for access tokens. Builds on `keris_verifier`. |
 | `keris_cli` | The `keris` binary: `keris verify`, `keris mint` and `keris issue`. Native only. |
 
 Every library crate builds for `wasm32-unknown-unknown`, the target of browsers and Cloudflare Workers, and CI keeps it so.
 
-The crates are a skeleton: framing and token types exist, signing and verification do not yet.
+`keris_core` is complete for the Core, Extended and Full token formats, and every committed vector decodes through it and re-encodes byte for byte. `keris_minter` mints every client-side token (SSH token, enrollment statement, device token, sudo token, DPoP proof); with its test keys it reproduces the Ed25519-signed vectors byte for byte, and it seals `epy` byte for byte as the independent HPKE implementation in `vectors/gen_vectors.py` does. `keris_verifier` opens `epy` and nothing more: token verification, the issuer and the CLI do not exist yet.
 
 ## Development
 
@@ -69,8 +69,8 @@ pip install 'cryptography>=50'
 cd vectors && python3 gen_vectors.py
 ```
 
-Keys, claims and Ed25519 signatures are deterministic. ECDSA and ML-DSA signatures are randomized, so a rerun produces different signature bytes that still verify. The mTLS test certificate is ECDSA-signed, so its bytes and `x5t#S256` thumbprint change too. The committed file is the one the specification quotes.
+Keys, claims, Ed25519 signatures and the `epy` ciphertext are deterministic. ECDSA and ML-DSA signatures are randomized, and the mTLS test certificate is ECDSA-signed, so a full rerun changes those bytes. The script therefore keeps every vector already in the committed file byte for byte and adds only missing ones; set `KERIS_REGENERATE=1` to rebuild them all. The committed file is the one the specification quotes.
 
 The keys in the vectors are derived from fixed public seeds. They are test keys only and must never be trusted by a server.
 
-The vectors were generated from the specification's rules, not by a reference implementation. There is no vector yet for the Full level (`epy`, token exchange).
+The vectors were generated from the specification's rules, not by a reference implementation. The `epy` vector is sealed by an HPKE-1 implementation written in the script from RFC 9180 with only `cryptography`'s ECDH, HMAC and AES-GCM, which first checks itself against the HPKE-1 example of draft-ietf-jose-hpke-encrypt-22. There is no vector yet for token exchange.

@@ -27,6 +27,12 @@ unused-allowed-license = "allow"
 multiple-versions = "deny"
 wildcards = "deny"
 allow-wildcard-paths = true
+# syn 2 is a build-time proc-macro dependency while the rest of the tree uses syn 3. It is never
+# linked into a Keris artifact. Two chains need it, and neither can turn it off:
+# - `epy` feature (keris_minter, keris_verifier; production): hpke -> zeroize -> zeroize_derive.
+# - `software-keys` test feature (keris_minter): ed25519-dalek -> curve25519-dalek ->
+#   curve25519-dalek-derive, on x86_64 only.
+skip = [{ crate = "syn@2", reason = "proc-macro only: zeroize_derive via hpke (epy feature), curve25519-dalek-derive (software-keys test feature)" }]
 
 [sources]
 unknown-registry = "deny"

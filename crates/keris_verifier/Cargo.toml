@@ -13,8 +13,18 @@ keywords.workspace = true
 [lib]
 bench = false
 
+[features]
+default = []
+# Opening the `epy` claim with HPKE-1 (section "Encrypted payload profile").
+epy = ["dep:hpke"]
+
 [dependencies]
 keris_core.workspace = true
+thiserror.workspace = true
+hpke = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
 
 # Tests on wasm32-unknown-unknown run in a JS host through wasm-bindgen-test.
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]

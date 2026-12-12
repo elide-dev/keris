@@ -12,6 +12,7 @@ cargo-fuzz = true
 
 [dependencies]
 keris_core = { path = "../crates/keris_core" }
+keris_verifier = { path = "../crates/keris_verifier", features = ["epy"] }
 libfuzzer-sys = "=0.4.13"
 
 # One target per entry point that accepts bytes from outside. Add a target with every new parser.
@@ -25,6 +26,48 @@ bench = false
 [[bin]]
 name = "typ"
 path = "fuzz_targets/typ.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "header"
+path = "fuzz_targets/header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "claims"
+path = "fuzz_targets/claims.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sshsig"
+path = "fuzz_targets/sshsig.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "epy"
+path = "fuzz_targets/epy.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "token"
+path = "fuzz_targets/token.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "epy_open"
+path = "fuzz_targets/epy_open.rs"
 test = false
 doc = false
 bench = false

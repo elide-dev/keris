@@ -1,7 +1,8 @@
-import json, hashlib, base64, struct, datetime
+import json, hashlib, hmac, base64, struct, datetime, os, sys
 from cryptography.hazmat.primitives.asymmetric import ed25519, ec, mldsa
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
 from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography import x509
 from cryptography.x509.oid import NameOID
 
@@ -122,12 +123,127 @@ x5t=b64u(sha256(der))
 out['mtls']={'certificate_der_base64':b64(der),'x5t#S256':x5t,'client_cert_header':':'+b64(der)+':',
              'bound_device_token':device_token('https://cache.elide.cloud',600,'mtls device',{'cnf':{'x5t#S256':x5t}})}
 
+# ---- Full: epy, HPKE-1 (DHKEM(P-384, HKDF-SHA384), HKDF-SHA384, AES-256-GCM) in PSK mode
+# Written from RFC 9180 sections 4, 5 and 7 with only the primitives of `cryptography` (ECDH,
+# HMAC, AES-GCM), not its HPKE API, so that it is independent of any HPKE library. The JOSE layer
+# follows draft-ietf-jose-hpke-encrypt-22 section 5: info is empty, aad is the ASCII protected
+# header segment, the encapsulated key is JWE part 2, IV and tag are empty, and the HPKE psk_id is
+# the base64url-decoded `psk_id` header value.
+N384 = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFC7634D81F4372DDF581A0DB248B0A77AECEC196ACCC52973
+N521 = int('01' + 'FF'*32 + 'FA51868783BF2F966B7FCC0148F709A5D03BB5C9B8899C47AEBB6FB71E91386409', 16)
+b64u_dec = lambda t: base64.urlsafe_b64decode(t + '=' * (-len(t) % 4))
+seed384 = lambda label: hashlib.sha384(('elide.cloud test vector: '+label).encode()).digest()
+class Hpke:
+    """One HPKE suite with a NIST-curve DHKEM, HKDF and AES-GCM (RFC 9180)."""
+    def __init__(s, curve, order, nsk, bitmask, kem_id, kdf_id, aead_id, kem_hash, kdf_hash, nk):
+        s.curve, s.order, s.nsk, s.bitmask, s.nk = curve, order, nsk, bitmask, nk
+        s.kem_hash, s.kdf_hash = kem_hash, kdf_hash
+        s.kem_suite = b'KEM' + struct.pack('>H', kem_id)
+        s.hpke_suite = b'HPKE' + struct.pack('>HHH', kem_id, kdf_id, aead_id)
+    @staticmethod
+    def extract(h, salt, ikm): return hmac.new(salt or bytes(h().digest_size), ikm, h).digest()
+    @staticmethod
+    def expand(h, prk, info, n):
+        out, t, i = b'', b'', 1
+        while len(out) < n:
+            t = hmac.new(prk, t + info + bytes([i]), h).digest(); out += t; i += 1
+        return out[:n]
+    def labeled_extract(s, h, suite, salt, label, ikm): return s.extract(h, salt, b'HPKE-v1' + suite + label + ikm)
+    def labeled_expand(s, h, suite, prk, label, info, n):
+        return s.expand(h, prk, struct.pack('>H', n) + b'HPKE-v1' + suite + label + info, n)
+    def point(s, priv):
+        n = priv.public_key().public_numbers(); return b'\x04' + n.x.to_bytes(s.nsk,'big') + n.y.to_bytes(s.nsk,'big')
+    def derive_key_pair(s, ikm):  # RFC 9180 section 7.1.3
+        prk = s.labeled_extract(s.kem_hash, s.kem_suite, b'', b'dkp_prk', ikm)
+        for counter in range(256):
+            candidate = bytearray(s.labeled_expand(s.kem_hash, s.kem_suite, prk, b'candidate', bytes([counter]), s.nsk))
+            candidate[0] &= s.bitmask
+            sk = int.from_bytes(candidate, 'big')
+            if 0 < sk < s.order: return ec.derive_private_key(sk, s.curve)
+        raise ValueError('DeriveKeyPairError')
+    def dh(s, priv, pub_bytes):
+        pub = ec.EllipticCurvePublicKey.from_encoded_point(s.curve, pub_bytes)  # rejects off-curve points
+        z = priv.exchange(ec.ECDH(), pub); assert z != bytes(len(z)); return z
+    def shared_secret(s, z, kem_context):
+        prk = s.labeled_extract(s.kem_hash, s.kem_suite, b'', b'eae_prk', z)
+        return s.labeled_expand(s.kem_hash, s.kem_suite, prk, b'shared_secret', kem_context, s.kem_hash().digest_size)
+    def key_schedule(s, mode, ss, info, psk, psk_id):
+        h, suite = s.kdf_hash, s.hpke_suite
+        ctx = bytes([mode]) + s.labeled_extract(h, suite, b'', b'psk_id_hash', psk_id) + s.labeled_extract(h, suite, b'', b'info_hash', info)
+        secret = s.labeled_extract(h, suite, ss, b'secret', psk)
+        return s.labeled_expand(h, suite, secret, b'key', ctx, s.nk), s.labeled_expand(h, suite, secret, b'base_nonce', ctx, 12)
+    def seal(s, pk_r, ikm_e, info, aad, pt, psk=b'', psk_id=b''):  # SealBase / SealPSK, section 6.1
+        sk_e = s.derive_key_pair(ikm_e); enc = s.point(sk_e)
+        key, nonce = s.key_schedule(0x01 if psk else 0x00, s.shared_secret(s.dh(sk_e, pk_r), enc + pk_r), info, psk, psk_id)
+        return enc, AESGCM(key).encrypt(nonce, pt, aad)
+    def open(s, sk_r, enc, info, aad, ct, psk=b'', psk_id=b''):
+        ss = s.shared_secret(s.dh(sk_r, enc), enc + s.point(sk_r))
+        key, nonce = s.key_schedule(0x01 if psk else 0x00, ss, info, psk, psk_id)
+        return AESGCM(key).decrypt(nonce, ct, aad)
+hpke1 = Hpke(ec.SECP384R1(), N384, 48, 0xff, 0x0011, 0x0002, 0x0002, hashlib.sha384, hashlib.sha384, 32)
+
+# Self-check of the PSK path against RFC 9180 appendix A.6.2, the closest published suite:
+# DHKEM(P-521, HKDF-SHA512), HKDF-SHA512, AES-256-GCM in PSK mode.
+hx = bytes.fromhex
+p521 = Hpke(ec.SECP521R1(), N521, 66, 0x01, 0x0012, 0x0003, 0x0002, hashlib.sha512, hashlib.sha512, 32)
+a62_skr = ec.derive_private_key(int.from_bytes(hx('011bafd9c7a52e3e71afbdab0d2f31b03d998a0dc875dd7555c63560e142bde264428de03379863b4ec6138f813fa009927dc5d15f62314c56d4e7ff2b485753eb72'),'big'), ec.SECP521R1())
+a62_enc, a62_ct = p521.seal(p521.point(a62_skr),
+    hx('f3ebfa9a69a924e672114fcd9e06fa9559e937f7eccce4181a2b506df53dbe514be12f094bb28e01de19dd345b4f7ede5ad7eaa6b9c3019592ec68eaae9a14732ce0'),
+    hx('4f6465206f6e2061204772656369616e2055726e'), b'Count-0', hx('4265617574792069732074727574682c20747275746820626561757479'),
+    hx('0247fd33b913760fa1fa51e1892d9f307fbe65eb171e8132c2af18555a738b82'), hx('456e6e796e20447572696e206172616e204d6f726961'))
+assert a62_enc.hex() == ('040085eff0835cc84351f32471d32aa453cdc1f6418eaaecf1c2824210eb1d48d0768b368110fab21407c324b8bb4bec63f042cfa4d0868d19b760eb4beba1bff7'
+                         '93b30036d2c614d55730bd2a40c718f9466faf4d5f8170d22b6df98dfe0c067d02b349ae4a142e0c03418f0a1479ff78a3db07ae2c2e89e5840f712c174ba2118e90fdcb')
+assert a62_ct.hex() == 'de69e9d943a5d0b70be3359a19f317bd9aca4a2ebb4332a39bcdfc97d5fe62f3a77702f4822c3be531aa7843a1'
+
+# Self-check against draft-ietf-jose-hpke-encrypt-22 appendix A.3 (HPKE-1, base mode), whose
+# key and JWE come from another implementation.
+a3_sk = ec.derive_private_key(int.from_bytes(b64u_dec('UzFpz5G-_kWkiCKWCWdRXFxVoz9fTY4u9I_XmfPoOI7eEf0glEARLbsx06wb1EYu'),'big'), ec.SECP384R1())
+a3 = ('eyJhbGciOiJIUEtFLTEiLCJraWQiOiJLNFAtU0pIbnFVcHotcVRYbFlDQlY2SVRGdThzSF9nc3gyS0dNRWNqazlzIn0.BG5NsNBMLw2aHZgcyEGwC2D5L3NQqWp6TCVn'
+      'eiNrWzK9OCuIqpZ6mxkTxf-UXtO2BiQjFLSm2GCnPItrjFEjHzTvg_aPUjZVNsSWFhgHseLC40zvBvBqhqGyRT1btnzhYw..k283DSyVnTKkfQnB0ngaY03st55x1OBqHLvn'
+      'vp7VM0jA-yxgC7QgdAiyDCxfnpBgLE680KyJPJcDo0F9K50O2wZOBC5VAPUZlvkOkGucTvEfnVn6HPd1c-Btpm4eMEHOzEZ69nMQptgOtaA_XTdhiA34CX_bMaPO0MwrXu76HrM'
+      'lfSXZ1C-298ZPHDOBHUx4IJROJaXMh4NKq76VLkIsdAdgguT4SXaTYBka5c1vEcLtjQh5zKtQHXHHevHO6gZmneYsg6sx-PvrXPItQe33bGwYAJ5zxhKTynoOfDa_zfZFSdWz3O'
+      'X1wMa8WZMbCU1ibIjiEv0H1pOO0cs8mt7Xs5xjTqKBlW6m8EecD2H9YBqB4DVbMsckNnxkqIEM.').split('.')
+a3_plaintext = hpke1.open(a3_sk, b64u_dec(a3[1]), b'', a3[0].encode(), b64u_dec(a3[3]))
+
+srv = ec.derive_private_key(int.from_bytes(seed384('server encryption key'),'big') % (N384-1) + 1, ec.SECP384R1())
+srv_jwk = dict(ec_jwk(srv.public_key(), 'P-384', 48), d=b64u(srv.private_numbers().private_value.to_bytes(48,'big')))
+device_secret = seed('device secret')
+psk_id = b64u(seed('psk id')[:16])
+ikm_e = seed384('epy ikmE')
+claims = {'repo':'elide-dev/elide','ref':'refs/heads/main','env':'prod'}
+plaintext = cj(claims); plaintext += b' ' * (-len(plaintext) % 64)
+jti_epy = seed('jti epy device').hex()[:32]
+eh = {'typ':'vnd.elide.cloud#epy+jwt','alg':'HPKE-1','kid':'srv-enc-2026-12','psk_id':psk_id,'sub':SUB,'jti':jti_epy,'cnf':{'jkt':dk.kid}}
+eh_seg = b64u(cj(eh))
+enc, ct = hpke1.seal(hpke1.point(srv), ikm_e, b'', eh_seg.encode(), plaintext, device_secret, b64u_dec(psk_id))
+assert hpke1.open(srv, enc, b'', eh_seg.encode(), ct, device_secret, b64u_dec(psk_id)) == plaintext
+epy = eh_seg + '.' + b64u(enc) + '..' + b64u(ct) + '.'
+epy_token = device_token('https://cache.elide.cloud', 60, 'epy device', {'epy': epy})
+assert epy_token['payload']['jti'] == jti_epy
+out['epy'] = {'note':'HPKE-1 in PSK mode. ikm_e is the ephemeral key material; a real client draws it fresh from a CSPRNG for every token.',
+              'server_encryption_key':dict(srv_jwk, kid='srv-enc-2026-12'),'device_secret':b64u(device_secret),'psk_id':psk_id,
+              'ikm_e':b64u(ikm_e),'plaintext_claims':claims,'plaintext':plaintext.decode(),'header':eh,
+              'encapsulated_key':b64u(enc),'ciphertext':b64u(ct),'epy':epy,'device_token':epy_token,
+              'jose_hpke_a3_plaintext':a3_plaintext.decode()}
+
+# The ECDSA and ML-DSA signatures above are randomized. Unless KERIS_REGENERATE=1, every vector
+# already in the committed file is kept byte for byte and only missing ones are added.
+VECTORS = 'elide-cloud-token-vectors.json'
+if os.environ.get('KERIS_REGENERATE') != '1' and os.path.exists(VECTORS):
+    committed = json.load(open(VECTORS))
+    # The epy ciphertext is deterministic: a kept vector must still be what this script computes.
+    assert 'epy' not in committed or committed['epy']['epy'] == out['epy']['epy']
+    for k, v in committed.items():
+        if k in out: out[k] = v
+ssh_token, enroll = out['tier1_ssh_token']['token'], out['enrollment_statement']['token']
+bound, proof = out['tier2_dpop']['bound_ssh_token']['token'], out['tier2_dpop']['proof']['token']
+
 for k in ['tier1_ssh_token','enrollment_statement','enrollment_pop_device_token','tier3_device_token','tier4_sudo_token']:
     print(k, len(out[k]['token']))
-print('bound', len(bound), 'proof', len(proof), 'der', len(der))
-json.dump(out, open('elide-cloud-token-vectors.json','w'), indent=2)
+print('bound', len(bound), 'proof', len(proof), 'der', len(der), 'epy', len(epy), 'epy token', len(out['epy']['device_token']['token']))
+json.dump(out, open(VECTORS,'w'), indent=2)
 show={'ssh_line':ssh_line,'ssh_fp':ssh_fp,'dk':dk.kid,'sk':sk.kid,'ssh_token':ssh_token,'jkt':jkt,'x5t':x5t,
-      'proof':proof,'ath':pp['ath'],'cd':cd,'client_cert':out['mtls']['client_cert_header']}
+      'proof':proof,'ath':out['tier2_dpop']['proof']['payload']['ath'],'cd':cd,'client_cert':out['mtls']['client_cert_header']}
 for k,v in show.items(): print('\n##',k,'\n',v)
 for k in ['tier3_device_token','tier4_sudo_token','enrollment_statement']:
     t=out[k]['token'].split('.'); print('\n##',k,'\n',t[0]+'.'+(t[1] if len(t[1])<700 else t[1][:80]+'...['+str(len(t[1]))+']')+'.'+t[2][:40]+'...['+str(len(t[2]))+']')

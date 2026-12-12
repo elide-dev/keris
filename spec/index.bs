@@ -22,7 +22,7 @@ path: theme.include
 </pre>
 
 <p class="draft-status">
-  Version 1 is ready for a first implementation. One question about the mTLS profile is open ([[#decisions-and-open-questions-open-question]]), and the Full level has no test vectors yet.
+  Version 1 is ready for a first implementation. One question about the mTLS profile is open ([[#decisions-and-open-questions-open-question]]), and the Full level has a test vector only for the encrypted payload.
 </p>
 
 # Status, scope and conventions # {#status-and-scope}
@@ -199,7 +199,9 @@ A deployment starts at the Core and adds profiles one at a time. Each profile li
 - Authentication failures MUST be reported with `WWW-Authenticate`, using the challenged scheme's registered error codes.
 - Servers and proxies MUST accept a single header value of at least 12 KB and at least 24 KB of request headers in total.
   <span class="rationale">ML-DSA-87 signatures are 4,627 bytes, so a device or sudo token is about 6.7 KB. Common defaults of 8 KB are too small.</span>
-- Servers MUST reject any single token larger than 12 KB before parsing it.
+- Servers MUST reject any single token larger than 12 KB before parsing it, except an enrollment statement.
+- An enrollment statement MUST NOT exceed 24 KB. The enrollment endpoint MUST reject a body larger than 24 KB before parsing it, and MUST reject a token larger than 12 KB whose `typ` is not `vnd.elide.cloud#enroll+jwt`.
+  <span class="rationale">an enrollment statement travels in a request body, never in a header. A renewal signed by the device key carries two composite public keys and a composite signature, about 16.5 KB.</span>
 
 <h2 class="no-num" id="part-core">Part I: Core</h2>
 
@@ -317,6 +319,7 @@ Public key coordinates are omitted above for length.
 - The signature MUST be an SSHSIG over the JWS signing input, with namespace `enroll@elide.cloud` and hash SHA-512.
   <span class="rationale">the namespace stops the signature from doubling as a git signature, an SSH login or an SSH token.</span>
 - The statement MUST expire within 300 seconds, and the server MUST accept each `jti` once.
+- The statement is sent as the request body with `Content-Type: application/jwt`, and MUST NOT exceed 24 KB. Every other token keeps the 12 KB limit of [[#tiers-levels-profiles-transport]].
 - The request MUST carry `Authorization: Bearer <device token>`, signed by the device key the statement names, with `aud` set to the enrollment endpoint. The server verifies it against the key in the statement.
   <span class="rationale">this proves possession of the device key. The sudo key is not proven at enrollment; registering a sudo key the client cannot use gains nothing.</span>
 - `sub` MUST be `github:` followed by the numeric account ID.
@@ -783,6 +786,14 @@ The value is a five-part compact JWE. With HPKE integrated encryption, two parts
 BASE64URL(header) . BASE64URL(HPKE encapsulated key) . (empty) . BASE64URL(ciphertext) . (empty)
 ```
 
+- The encapsulated key MUST be the HPKE `enc` value, the 97-byte uncompressed P-384 point. The `ek` header parameter MUST NOT be present.
+- The initialization vector and authentication tag parts MUST be empty. The AES-GCM tag is part of the HPKE ciphertext.
+- The HPKE `info` MUST be the empty octet sequence.
+- The HPKE `aad` MUST be the ASCII bytes of the first part exactly as sent: `ASCII(BASE64URL(UTF8(JWE Protected Header)))`.
+- The HPKE `psk` MUST be the 32-byte [=device secret=], and the HPKE `psk_id` MUST be the base64url-decoded value of the `psk_id` header parameter.
+- The ephemeral key MUST be generated afresh for every `epy`, from the client's CSPRNG.
+  <span class="rationale">these are the integrated-encryption rules of [[!JOSE-HPKE]] section 5, stated here so that two implementations agree byte for byte.</span>
+
 ## Protected header ## {#encrypted-payload-protected-header}
 
 ```json
@@ -819,6 +830,8 @@ BASE64URL(header) . BASE64URL(HPKE encapsulated key) . (empty) . BASE64URL(ciphe
 - `zip` MUST NOT be present.
   <span class="rationale">compression before encryption leaks plaintext through length.</span>
 - `psk_id` MUST be a random identifier. It MUST NOT be derived from the device secret.
+- `psk_id` MUST be unpadded base64url, at most 128 characters, of a non-empty octet string.
+  <span class="rationale">[[!JOSE-HPKE]] registers `psk_id` as a base64url-encoded key identifier.</span>
 
 ## Plaintext ## {#encrypted-payload-plaintext}
 
@@ -952,6 +965,7 @@ The exchange follows OAuth 2.0 Token Exchange ([[!RFC8693]]).
   "sub": "github:171284",
   "preferred_username": "sgammon",
   "aud": "https://admin.elide.cloud",
+  "client_id": "dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg",
   "iat": 1797019745,
   "exp": 1797019805,
   "jti": "e91b5d7733a94c0c9a2f6b8e14d0c7aa",
@@ -966,6 +980,8 @@ The exchange follows OAuth 2.0 Token Exchange ([[!RFC8693]]).
 - It MUST be single use (see below).
 - `cnf.jkt` MUST be the `kid` of the device key from the same enrollment as the sudo key.
   <span class="rationale">binding to the device key, not the sudo key, lets the client sign the request without a second prompt.</span>
+- `client_id` MUST be present, as [[!RFC9068]] requires. Its value MUST be the `dk:` key ID of the device key of the enrollment the token was issued to, so it equals `cnf.jkt`.
+  <span class="rationale">each enrollment is the OAuth client. The device key ID names it stably, and the issuer needs no separate client registry.</span>
 - It SHOULD carry `preferred_username`, taken from the [=pin store=], as a display label.
 - The issuer MUST publish its signing keys as described in [[#server-key-publication]].
 
@@ -992,10 +1008,11 @@ The exchange follows OAuth 2.0 Token Exchange ([[!RFC8693]]).
 1. `typ` MUST be `at+jwt` and `alg` MUST be `ES384+ML-DSA-87`.
 2. Verify both signature parts against the issuer keys for `kid`, taken from a verified key set ([[#server-key-publication]]).
 3. `iss`, `aud`, `iat` and `exp` MUST be valid, with at most 60 seconds of clock skew.
-4. `jti` MUST be unused. Record it until `exp`.
-5. Verify the HTTP message signature: `keyid` equals `cnf.jkt`, the key is pinned and not revoked, the covered components and `created` are valid, and both signature parts verify.
-6. If the request has a body, recompute `Content-Digest` and compare.
-7. The requested operation MUST be covered by `scope`.
+4. `client_id` MUST be a `dk:` key ID equal to `cnf.jkt`.
+5. `jti` MUST be unused. Record it until `exp`.
+6. Verify the HTTP message signature: `keyid` equals `cnf.jkt`, the key is pinned and not revoked, the covered components and `created` are valid, and both signature parts verify.
+7. If the request has a body, recompute `Content-Digest` and compare.
+8. The requested operation MUST be covered by `scope`.
 
 # Server key publication profile # {#server-key-publication}
 
@@ -1130,7 +1147,7 @@ The Core and Extended examples below use real values: every token was generated 
 - The SSH token and the DPoP proof are shown whole. Tokens with an ML-DSA signature are about 6.6 KB, so their signature is cut in the middle with `...`; the header and payload are complete.
 - Long values are wrapped here for reading. On the wire each header is one line.
 - The vectors were generated from this document's rules, not by a reference implementation. A disagreement with an implementation is a question to resolve, not automatically a bug in the implementation.
-- The Full-level example uses placeholder signatures and is not in the vector file.
+- The Full-level token exchange example uses placeholder signatures and is not in the vector file. The vector file does hold an encrypted payload (`epy`) vector, with its server key, device secret and ephemeral key material, made by an HPKE implementation written from [[!RFC9180]] independently of any HPKE library.
 
 The test SSH public key, registered to the example account:
 
@@ -1393,7 +1410,7 @@ These are the limits the design accepts, each with what bounds it.
 - **The ML-DSA seed is in process memory while signing on TPM machines.** The hardware P-256 half covers this against today's attackers. macOS 26 and later hold both halves in hardware.
 - **User presence is enforced, not attested.** The server trusts that the sudo key was created with a presence requirement. On Linux the prompt is a TPM PIN, which is accepted.
 - **Enrolled offboarding lags by up to a day.** Removing a GitHub SSH key, or a role, takes effect at the next recheck.
-- **Tokens are large.** Proxies with 8 KB header limits will reject device and sudo tokens unless reconfigured.
+- **Tokens are large.** Proxies with 8 KB header limits will reject device and sudo tokens unless reconfigured. Enrollment statements, up to 24 KB, travel in a request body, so the enrollment endpoint's body limit must allow them.
 
 ## Extended ## {#security-extended}
 
@@ -1475,4 +1492,4 @@ The JOSE surface here is small enough to hand-roll; the cryptography comes from 
 - For the mTLS profile, the TLS stack must let the handshake signature come from the Secure Enclave or TPM. `rustls` supports a custom signing key; check it against the hardware signing APIs on each platform.
 - The `jti` record needs only set-if-absent with an expiry. Any shared key-value store with that operation is enough.
 - Build order: Core first, then mTLS binding, since it removes the per-request signing cost for clients that can use it.
-- The vector file `elide-cloud-token-vectors.json` holds every Core and Extended example token in full, with the public keys needed to verify them. Use it as the first interoperability test for a new implementation.
+- The vector file `elide-cloud-token-vectors.json` holds every Core and Extended example token in full, with the public keys needed to verify them, and one `epy` vector. Use it as the first interoperability test for a new implementation.

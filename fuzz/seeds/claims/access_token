@@ -1,0 +1,1 @@
+{"iss":"https://auth.elide.cloud","sub":"github:171284","preferred_username":"sgammon","aud":"https://admin.elide.cloud","client_id":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg","iat":1797019745,"exp":1797019805,"jti":"e91b5d7733a94c0c9a2f6b8e14d0c7aa","scope":"admin:cache.purge","cnf":{"jkt":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg"}}

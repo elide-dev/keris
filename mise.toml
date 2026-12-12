@@ -97,23 +97,23 @@ run = [
 description = "Build and lint the library crates for browsers and Cloudflare Workers"
 run = [
   "cargo build --workspace --exclude keris_cli --target wasm32-unknown-unknown --locked",
-  "cargo clippy --workspace --exclude keris_cli --target wasm32-unknown-unknown --locked -- -D warnings",
+  "cargo clippy --workspace --exclude keris_cli --target wasm32-unknown-unknown --all-features --locked -- -D warnings",
 ]
 
 [tasks."wasm:test:node"]
 description = "Run the library crates' tests as wasm32-unknown-unknown, in Node through wasm-bindgen-test"
 env = { CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER = "wasm-bindgen-test-runner" }
-run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-unknown-unknown --locked"
+run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-unknown-unknown --all-features --locked"
 
 [tasks."wasm:test:workerd"]
 description = "Run the same tests in workerd, the Cloudflare Workers runtime"
 env = { CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER = "node {{config_root}}/tools/workerd-test-runner.mjs" }
-run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-unknown-unknown --locked"
+run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-unknown-unknown --all-features --locked"
 
 [tasks."wasm:test:wasi"]
 description = "Run the same tests as wasm32-wasip1, under wasmtime, with no JS host at all"
 env = { CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime run" }
-run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-wasip1 --locked"
+run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-wasip1 --all-features --locked"
 
 [tasks."wasm:test"]
 description = "Run the WASM tests in every runtime"

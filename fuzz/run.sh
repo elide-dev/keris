@@ -10,7 +10,8 @@ host="$(rustc +"$KERIS_NIGHTLY" -vV | sed -n 's/^host: //p')"
 for target in $(cargo +"$KERIS_NIGHTLY" fuzz list); do
   mkdir -p "fuzz/corpus/$target"
   echo "==> fuzzing $target for ${seconds}s"
-  # 16 KiB inputs reach past the 12 KiB token limit, so the size check is exercised too.
+  # 32 KiB inputs reach past the 12 KiB token limit and the 24 KiB enrollment limit, so both size
+  # checks are exercised too.
   cargo +"$KERIS_NIGHTLY" fuzz run --target "$host" "$target" "fuzz/corpus/$target" "fuzz/seeds/$target" -- \
-    -max_total_time="$seconds" -max_len=16384 -timeout=10
+    -max_total_time="$seconds" -max_len=32768 -timeout=10
 done

@@ -1,12 +1,71 @@
 //! Shared building blocks for Keris, the Elide Cloud token library.
 //!
-//! This crate holds what the minter and the verifier must agree on byte for byte: the token
-//! types, the compact JWS framing and the size limits of the
-//! [token specification](https://elide-dev.github.io/keris/).
-//! It performs no I/O and contains no signing or verification code.
+//! This crate holds everything the minter and the verifier must agree on byte for byte in the
+//! [token specification](https://elide-dev.github.io/keris/):
+//!
+//! - [`Compact`] framing and the size limit, and strict unpadded [`base64url`].
+//! - The closed [`Algorithm`] allowlist and the [`TokenType`] values, with which algorithms
+//!   each type may use.
+//! - Typed protected headers ([`JwsHeader`], [`DpopHeader`]) and [`Kid`] forms.
+//! - Typed [`claims`] for every token and proof, serialized deterministically in the member
+//!   order of the test vectors, with the lifetime limits as constants.
+//! - JSON Web Keys, RFC 7638 thumbprints and composite key identifiers ([`CompositePublicKey`]).
+//! - The SSHSIG wire format and the data an SSH key signs ([`SshSig`], [`signed_data`]).
+//! - Composite signature layout ([`CompositeSignature`]) and ML-DSA context strings.
+//! - DPoP `ath` and mTLS `x5t#S256` values, and `Content-Digest`.
+//! - The `epy` JWE layout, its header and plaintext rules ([`EncryptedPayload`]), and the
+//!   [`DeviceSecret`] that keys it.
+//! - [`decode_unverified`], which parses a token without checking its signature.
+//!
+//! It performs no I/O, reads no clock, draws no randomness, and contains no signing, signature
+//! verification or encryption code. Every parser rejects malformed input with an error and never
+//! panics.
 
+pub mod base64url;
+pub mod claims;
+
+mod alg;
+mod binding;
+mod composite;
+mod device_secret;
+mod digest;
+mod epy;
 mod framing;
+mod hash;
+mod header;
+mod json;
+mod jwk;
+mod kid;
+mod sshsig;
+mod token;
 mod typ;
 
-pub use framing::{Compact, FramingError, MAX_TOKEN_BYTES};
+pub use alg::{
+  Algorithm, ES256_SIGNATURE_LEN, ES384_SIGNATURE_LEN, ML_DSA_87_PUBLIC_KEY_LEN, ML_DSA_87_SIGNATURE_LEN,
+  UnknownAlgorithm,
+};
+pub use base64url::Base64Error;
+pub use binding::{ath, certificate_thumbprint, x5t_s256};
+pub use claims::{Claims, ClaimsError, Confirmation, LifetimeError, Subject, check_lifetime};
+pub use composite::{CompositeError, CompositeSignature, HTTPSIG_CONTEXT};
+pub use device_secret::{DEVICE_SECRET_LEN, DeviceSecret, DeviceSecretLengthError};
+pub use digest::{ContentDigest, ContentDigestError};
+pub use epy::{
+  ENCAPSULATED_KEY_LEN, EncryptedPayload, EpyError, EpyHeader, HPKE_INFO, MAX_PLAINTEXT_LEN, MAX_PSK_ID_LEN,
+  PLAINTEXT_PADDING_BLOCK, RESERVED_PLAINTEXT_CLAIMS, check_plaintext, pad_plaintext,
+};
+pub use framing::{Compact, FramingError, MAX_ENROLLMENT_BYTES, MAX_TOKEN_BYTES};
+pub use header::{DpopHeader, HeaderError, JwsHeader, ProtectedHeader};
+pub use jwk::{CompositePublicKey, Curve, EcPublicJwk, KeyError, MlDsa87PublicJwk};
+pub use kid::{CompositeKeyId, KeyRole, Kid, KidError, MAX_SERVER_KID_LEN, ServerKeyId, SshFingerprint};
+pub use sshsig::{
+  ENROLL_NAMESPACE, HASH_ALGORITHM, JWT_NAMESPACE, MIN_RSA_BITS, Namespace, SshPublicKey, SshSig, SshSignature,
+  SshsigError, signed_data,
+};
+pub use token::{DecodeError, Unverified, decode_unverified, peek_type};
 pub use typ::{TokenType, UnknownTokenType};
+
+/// Seals [`Claims`] and [`ProtectedHeader`]: only this crate's types implement them.
+mod sealed {
+  pub trait Sealed {}
+}

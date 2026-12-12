@@ -13,8 +13,32 @@ keywords.workspace = true
 [lib]
 bench = false
 
+[features]
+default = []
+# Software signing keys, for tests only. The specification forbids enrolling software keys:
+# never enable this in a release build.
+software-keys = ["dep:ed25519-dalek", "dep:p256", "dep:ml-dsa", "dep:sha2"]
+# Sealing the `epy` claim with HPKE-1 (section "Encrypted payload profile"). Production code, off
+# by default: Core and Extended clients do not need it.
+epy = ["dep:hpke", "dep:zeroize"]
+
 [dependencies]
 keris_core.workspace = true
+thiserror.workspace = true
+ed25519-dalek = { workspace = true, optional = true }
+p256 = { workspace = true, optional = true }
+ml-dsa = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+hpke = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
+base64ct.workspace = true
+
+# Tests on wasm32-unknown-unknown run in a JS host through wasm-bindgen-test.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
+wasm-bindgen-test.workspace = true
 
 [lints]
 workspace = true

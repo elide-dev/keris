@@ -3,6 +3,8 @@
 use core::fmt;
 use core::str::FromStr;
 
+use crate::framing::{MAX_ENROLLMENT_BYTES, MAX_TOKEN_BYTES};
+
 /// The kind of a token or proof, as named by its `typ` header.
 ///
 /// Every token has its own `typ`, so none can be accepted as another.
@@ -36,6 +38,17 @@ impl TokenType {
     Self::EncryptedPayload,
     Self::AccessToken,
   ];
+
+  /// The largest token of this type a server may parse, in bytes: [`MAX_ENROLLMENT_BYTES`] for
+  /// an enrollment statement, which travels in a request body, and [`MAX_TOKEN_BYTES`] for
+  /// every other type (specification section 3, Transport).
+  #[must_use]
+  pub const fn max_bytes(self) -> usize {
+    match self {
+      Self::Enrollment => MAX_ENROLLMENT_BYTES,
+      _ => MAX_TOKEN_BYTES,
+    }
+  }
 
   /// The exact `typ` header value.
   #[must_use]
