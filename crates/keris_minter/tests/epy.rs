@@ -72,6 +72,10 @@ mod support {
 use support::*;
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "HPKE under Miri takes minutes per seal; cryptographic backends are tested natively and on WASM"
+)]
 fn reproduces_the_independent_ciphertext_byte_for_byte() {
   let v = epy();
   let server = server(&v);
@@ -141,7 +145,7 @@ fn sealing_inputs_are_checked() {
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "HPKE under Miri takes minutes per seal; `reproduces_the_independent_ciphertext_byte_for_byte` keeps a sealing path there"
+  ignore = "HPKE under Miri takes minutes per seal; cryptographic backends are tested natively and on WASM"
 )]
 fn fresh_material_gives_a_fresh_ciphertext() {
   let v = epy();

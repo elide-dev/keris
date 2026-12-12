@@ -79,6 +79,10 @@ mod tests {
   /// mode, made by another implementation, opened with this module's `info` (empty) and `aad`
   /// (the protected header segment) construction. The public API refuses base mode.
   #[test]
+  #[cfg_attr(
+    miri,
+    ignore = "HPKE under Miri takes minutes per open; cryptographic backends are tested natively and on WASM"
+  )]
   fn opens_the_jose_hpke_appendix_a3_example() {
     let d = base64url::decode("UzFpz5G-_kWkiCKWCWdRXFxVoz9fTY4u9I_XmfPoOI7eEf0glEARLbsx06wb1EYu").unwrap();
     let key = RecipientSecret::from_scalar(&d).unwrap();

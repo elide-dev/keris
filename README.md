@@ -46,7 +46,7 @@ mise run bench        # Criterion benchmarks
 - Every function that accepts bytes from outside gets a fuzz target in `fuzz/fuzz_targets` and seeds in `fuzz/seeds`.
 - The WASM tests run in Node through `wasm-bindgen-test`, and in workerd, the Cloudflare Workers runtime, through `tools/workerd-test-runner.mjs`. They include WebCrypto tests, one of which signs and verifies with ML-DSA-87; on Workers that needs the `webcrypto_modern_algorithms` compatibility flag. In a test module, `use wasm_bindgen_test::wasm_bindgen_test as test;` under the JS-host `cfg` makes every `#[test]` run there too.
 - Miri cannot run a WASM test harness, so it runs on a 32-bit target for WASM's pointer width.
-- Miri covers the pure-Rust crates. It cannot run C or assembly, so cryptographic backends are tested natively.
+- Miri covers our own byte handling: the parsers, framing, claims, JSON, DER and SSHSIG wire code. It cannot run C or assembly, and interpreting third-party cryptography takes minutes per operation, so tests that sign, verify, seal or open (HPKE, ML-DSA, ECDSA, Ed25519, RSA) are skipped there; cryptographic backends are tested natively and on WASM.
 - `--all-features` builds include keris_verifier's `aws-lc` feature, which compiles AWS-LC from C: it needs a C compiler and, on Windows x86-64, [NASM](https://www.nasm.us) on `PATH`. `mise install` provides NASM on Windows.
 
 ## Specification

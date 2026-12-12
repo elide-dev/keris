@@ -407,16 +407,18 @@ mod tests {
   #[test]
   fn akp_and_composite() {
     let pq = MlDsa87PublicJwk::new(&[7; ML_DSA_87_PUBLIC_KEY_LEN]).unwrap();
-    let parsed = MlDsa87PublicJwk::from_json(pq.to_json().as_bytes()).unwrap();
+    // Encoded once: a 2592-byte key's base64url takes seconds under Miri.
+    let json = pq.to_json();
+    let parsed = MlDsa87PublicJwk::from_json(json.as_bytes()).unwrap();
     assert_eq!(parsed, pq);
-    assert!(pq.to_json().starts_with(r#"{"kty":"AKP","alg":"ML-DSA-87","pub":""#));
+    assert!(json.starts_with(r#"{"kty":"AKP","alg":"ML-DSA-87","pub":""#));
     assert_eq!(MlDsa87PublicJwk::new(&[7; 2591]), Err(KeyError::Length));
-    let with_priv = pq.to_json().replace(r#"{"kty""#, r#"{"priv":"AA","kty""#);
+    let with_priv = json.replace(r#"{"kty""#, r#"{"priv":"AA","kty""#);
     assert_eq!(
       MlDsa87PublicJwk::from_json(with_priv.as_bytes()),
       Err(KeyError::PrivateKey)
     );
-    let ml65 = pq.to_json().replace("ML-DSA-87", "ML-DSA-65");
+    let ml65 = json.replace("ML-DSA-87", "ML-DSA-65");
     assert_eq!(MlDsa87PublicJwk::from_json(ml65.as_bytes()), Err(KeyError::Unsupported));
 
     let ec = EcPublicJwk::from_json(DPOP_JWK.as_bytes()).unwrap();

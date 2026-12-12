@@ -3,9 +3,8 @@
 //! error the specification's check order gives.
 //!
 //! Under Miri one ML-DSA-87 operation (key derivation or verification) takes minutes, so only
-//! the tests that stay cheap run there: one full verification of the device vector, with the
-//! public key parsed rather than derived, and the checks that reject before any signature.
-//! Every test runs natively and on WASM.
+//! the checks that reject before any signature run there, with the public keys parsed rather
+//! than derived. Every test runs natively and on WASM.
 
 use keris_core::claims::{DeviceClaims, SudoClaims};
 use keris_core::{CompositePublicKey, KeyRole, Subject, TokenType, base64url};
@@ -32,8 +31,10 @@ const BODY: &[u8] = br#"{"project":"elide-dev/elide","prefix":"ci/"}"#;
 mod support {
   use super::*;
 
-  pub(super) fn vectors() -> Value {
-    serde_json::from_str(VECTORS).unwrap()
+  /// The vector file, parsed once per test process: each parse costs seconds under Miri.
+  pub(super) fn vectors() -> &'static Value {
+    static PARSED: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| serde_json::from_str(VECTORS).unwrap());
+    &PARSED
   }
 
   pub(super) fn token(pointer: &str) -> String {
@@ -186,6 +187,7 @@ fn the_sudo_vector_verifies_with_its_request() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
 fn the_jti_must_be_recorded_before_the_claims_are_readable() {
   let device_key = public(KeyRole::Device);
   let token = token("/tier3_device_token/token");

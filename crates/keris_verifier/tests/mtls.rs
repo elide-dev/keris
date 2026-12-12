@@ -36,8 +36,10 @@ const ECDSA_SHA256: &[u8] = &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x
 mod support {
   use super::*;
 
-  pub(super) fn vectors() -> Value {
-    serde_json::from_str(VECTORS).unwrap()
+  /// The vector file, parsed once per test process: each parse costs seconds under Miri.
+  pub(super) fn vectors() -> &'static Value {
+    static PARSED: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| serde_json::from_str(VECTORS).unwrap());
+    &PARSED
   }
 
   pub(super) fn text(pointer: &str) -> String {

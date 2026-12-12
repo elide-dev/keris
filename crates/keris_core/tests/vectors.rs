@@ -121,11 +121,18 @@ fn every_vector_token_round_trips_through_its_types() {
   assert_eq!(ssh.cnf, None);
   let (_, enrollment, _) = round_trip::<EnrollmentClaims>(&v, "/enrollment_statement");
   assert_eq!(enrollment.check_lifetime(), Ok(()));
-  for pointer in [
-    "/enrollment_pop_device_token",
-    "/tier3_device_token",
-    "/mtls/bound_device_token",
-  ] {
+  // Under Miri, where each device token takes tens of seconds, one of the three: they take the
+  // same path, and `mtls_thumbprint_recomputes` round-trips the certificate-bound one there.
+  let devices: &[&str] = if cfg!(miri) {
+    &["/tier3_device_token"]
+  } else {
+    &[
+      "/enrollment_pop_device_token",
+      "/tier3_device_token",
+      "/mtls/bound_device_token",
+    ]
+  };
+  for &pointer in devices {
     let (_, device, _) = round_trip::<DeviceClaims>(&v, pointer);
     assert_eq!(device.check_lifetime(), Ok(()), "{pointer}");
   }
@@ -175,6 +182,10 @@ fn the_epy_vector_has_the_layout_the_spec_requires() {
 }
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "repeats the 12 KB enrollment round trip, which takes minutes under Miri; the parsers run there in `every_vector_token_round_trips_through_its_types` and `enrollment_response::tests`"
+)]
 fn the_epy_enrollment_response_delivers_the_vector_secret() {
   let v = vectors();
   let response = text(&v, "/epy/enrollment_response");
@@ -196,6 +207,10 @@ fn the_epy_enrollment_response_delivers_the_vector_secret() {
 }
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "decodes all seventeen tokens six times over, which takes minutes under Miri; `token::tests::the_expected_type_is_enforced` covers the refusal there"
+)]
 fn vector_tokens_are_refused_as_any_other_type() {
   let v = vectors();
   let mut found = Vec::new();
@@ -227,6 +242,10 @@ fn vector_tokens_are_refused_as_any_other_type() {
 }
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "parses the ML-DSA-87 keys six times and repeats the enrollment round trip, which takes minutes under Miri; the parsers run there in `every_vector_token_round_trips_through_its_types`"
+)]
 fn key_ids_recompute_from_the_public_keys() {
   let v = vectors();
   for (pointer, role) in [("/device_key", KeyRole::Device), ("/sudo_key", KeyRole::Sudo)] {
@@ -278,12 +297,18 @@ fn ssh_fingerprint_and_sshsig_signatures() {
 #[test]
 fn composite_signatures_split_by_algorithm() {
   let v = vectors();
-  for pointer in [
-    "/enrollment_pop_device_token",
-    "/tier3_device_token",
-    "/tier4_sudo_token",
-    "/mtls/bound_device_token",
-  ] {
+  // Under Miri, one token of each type: the other two device tokens split the same way.
+  let tokens: &[&str] = if cfg!(miri) {
+    &["/tier3_device_token", "/tier4_sudo_token"]
+  } else {
+    &[
+      "/enrollment_pop_device_token",
+      "/tier3_device_token",
+      "/tier4_sudo_token",
+      "/mtls/bound_device_token",
+    ]
+  };
+  for &pointer in tokens {
     let compact = Compact::split(token(&v, pointer)).unwrap();
     let typ = peek_type(&compact).unwrap();
     let (ecdsa, ml_dsa) = match typ {

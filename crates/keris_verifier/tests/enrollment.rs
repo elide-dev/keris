@@ -2,8 +2,8 @@
 //! SSH-signed vector, renewals signed by the vector device key, and the mutations the
 //! enrollment rules refuse.
 //!
-//! Under Miri one ML-DSA-87 operation takes minutes, so only the SSH-signed statement itself
-//! runs there; everything that touches a composite signature runs natively and on WASM.
+//! Under Miri one signature verification takes minutes, so only the checks that reject before
+//! any signature run there; everything runs natively and on WASM.
 
 use keris_core::claims::{DeviceInfo, EnrollmentKeys, Platform};
 use keris_core::{CompositePublicKey, KeyRole, Subject, TokenType, base64url};
@@ -24,9 +24,14 @@ const ENROLL: &str = "https://auth.elide.cloud/enroll";
 mod support {
   use super::*;
 
+  /// The vector file, parsed once per test process: each parse costs seconds under Miri.
+  pub(super) fn vectors() -> &'static Value {
+    static PARSED: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| serde_json::from_str(VECTORS).unwrap());
+    &PARSED
+  }
+
   pub(super) fn text(pointer: &str) -> String {
-    let vectors: Value = serde_json::from_str(VECTORS).unwrap();
-    vectors.pointer(pointer).and_then(Value::as_str).unwrap().to_owned()
+    vectors().pointer(pointer).and_then(Value::as_str).unwrap().to_owned()
   }
 
   pub(super) fn sub() -> Subject {
@@ -120,7 +125,7 @@ use support::*;
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "SSH signature verification under Miri takes minutes; tests/ssh.rs keeps one verification there"
+  ignore = "SSH signature verification under Miri takes minutes; cryptographic backends are tested natively and on WASM"
 )]
 fn the_ssh_signed_statement_verifies() {
   let statement = text("/enrollment_statement/token");
@@ -164,7 +169,7 @@ fn the_vector_possession_proof_verifies_against_the_statement() {
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "SSH signature verification under Miri takes minutes; tests/ssh.rs keeps one verification there"
+  ignore = "SSH signature verification under Miri takes minutes; cryptographic backends are tested natively and on WASM"
 )]
 fn ssh_statement_checks() {
   let statement = text("/enrollment_statement/token");

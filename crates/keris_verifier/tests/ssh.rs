@@ -3,8 +3,8 @@
 //! are built by `vectors/gen_vectors.py` from the OpenSSH wire formats, independently of this
 //! crate.
 //!
-//! Under Miri each signature verification takes minutes, so only one verification and the
-//! parse-only checks run there; everything runs natively and on WASM.
+//! Under Miri each signature verification takes minutes, so only the parse-only checks run
+//! there; everything runs natively and on WASM.
 #![cfg(feature = "ssh")]
 
 use keris_core::{Namespace, SshPublicKey, SshSig, SshSignature, Subject, base64url};
@@ -32,8 +32,10 @@ const ALGS: [&str; 6] = [
 mod support {
   use super::*;
 
-  pub(super) fn vectors() -> Value {
-    serde_json::from_str(VECTORS).unwrap()
+  /// The vector file, parsed once per test process: each parse costs seconds under Miri.
+  pub(super) fn vectors() -> &'static Value {
+    static PARSED: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| serde_json::from_str(VECTORS).unwrap());
+    &PARSED
   }
 
   pub(super) fn text(pointer: &str) -> String {
@@ -123,7 +125,7 @@ use support::*;
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "SSH signature verification under Miri takes minutes per key type; `the_account_must_be_the_one_the_token_names` keeps one verification there"
+  ignore = "SSH signature verification under Miri takes minutes per key type; cryptographic backends are tested natively and on WASM"
 )]
 fn every_ssh_key_type_verifies() {
   let keys = all_keys();
@@ -164,7 +166,7 @@ fn every_ssh_key_type_verifies() {
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "SSH signature verification under Miri takes minutes per key type; `the_account_must_be_the_one_the_token_names` keeps one verification there"
+  ignore = "SSH signature verification under Miri takes minutes per key type; cryptographic backends are tested natively and on WASM"
 )]
 fn fido_signatures_without_user_presence_are_refused() {
   let keys = all_keys();
@@ -178,7 +180,7 @@ fn fido_signatures_without_user_presence_are_refused() {
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "SSH signature verification under Miri takes minutes per key type; `the_account_must_be_the_one_the_token_names` keeps one verification there"
+  ignore = "SSH signature verification under Miri takes minutes per key type; cryptographic backends are tested natively and on WASM"
 )]
 fn any_change_to_the_signature_or_signed_bytes_is_refused() {
   let keys = all_keys();
@@ -211,6 +213,10 @@ fn any_change_to_the_signature_or_signed_bytes_is_refused() {
 }
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "SSH signature verification under Miri takes minutes per key type; cryptographic backends are tested natively and on WASM"
+)]
 fn the_account_must_be_the_one_the_token_names() {
   let keys = all_keys();
   let token = text("/tier1_ssh_token/token");
@@ -243,7 +249,7 @@ fn the_account_must_be_the_one_the_token_names() {
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "SSH signature verification under Miri takes minutes per key type; `the_account_must_be_the_one_the_token_names` keeps one verification there"
+  ignore = "SSH signature verification under Miri takes minutes per key type; cryptographic backends are tested natively and on WASM"
 )]
 fn the_header_must_name_the_signing_key() {
   let keys = all_keys();
@@ -274,7 +280,7 @@ fn the_namespace_must_be_the_ssh_token_one() {
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "SSH signature verification under Miri takes minutes per key type; `the_account_must_be_the_one_the_token_names` keeps one verification there"
+  ignore = "SSH signature verification under Miri takes minutes per key type; cryptographic backends are tested natively and on WASM"
 )]
 fn ecdsa_integers_must_be_minimal() {
   let keys = all_keys();
@@ -323,7 +329,7 @@ fn rsa_signatures_must_use_sha_512() {
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "SSH signature verification under Miri takes minutes per key type; `the_account_must_be_the_one_the_token_names` keeps one verification there"
+  ignore = "SSH signature verification under Miri takes minutes per key type; cryptographic backends are tested natively and on WASM"
 )]
 fn time_audience_and_binding() {
   let keys = all_keys();

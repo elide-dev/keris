@@ -295,6 +295,10 @@ mod tests {
     ] {
       let info = DeviceInfo::new("m", platform).unwrap();
       assert_eq!(info.hw.as_str(), hw);
+      // Each 8.6 KB JSON round trip takes tens of seconds under Miri; `round_trips` runs one there.
+      if cfg!(miri) {
+        continue;
+      }
       let mut claims = claims();
       claims.device = info.clone();
       let json = claims.to_json().unwrap();
@@ -332,15 +336,22 @@ mod tests {
     assert_eq!(shared.to_json(), Err(ClaimsError::Invalid));
 
     let json = claims().to_json().unwrap();
-    for (from, to, error) in [
+    // The first six cases reach every check: the device parser, its closed sets, the platform
+    // and hardware pairing, the name, the keys and the JWK. Each parses 8.6 KB of JSON, which
+    // takes seconds under Miri, so only those run there.
+    let cases = [
       (
         r#","device":{"name":"sam-mbp","platform":"macos","hw":"secure-enclave"}"#,
         "",
         ClaimsError::Missing,
       ),
-      (r#""hw":"secure-enclave""#, r#""hw":"""#, ClaimsError::Invalid),
-      // Closed sets: unknown values, other spellings and a software store are rejected.
       (r#""hw":"secure-enclave""#, r#""hw":"software""#, ClaimsError::Invalid),
+      (r#""hw":"secure-enclave""#, r#""hw":"tpm""#, ClaimsError::Invalid),
+      (r#""name":"sam-mbp""#, r#""name":"sam\nmbp""#, ClaimsError::Invalid),
+      (r#""keys":{"dk""#, r#""keys":{"xk""#, ClaimsError::Missing),
+      (r#""kty":"AKP""#, r#""kty":"AKP","priv":"AA""#, ClaimsError::Invalid),
+      (r#""hw":"secure-enclave""#, r#""hw":"""#, ClaimsError::Invalid),
+      // Closed sets: unknown values and other spellings are rejected.
       (
         r#""hw":"secure-enclave""#,
         r#""hw":"Secure-Enclave""#,
@@ -350,21 +361,19 @@ mod tests {
       (r#""platform":"macos""#, r#""platform":"MacOS""#, ClaimsError::Invalid),
       (r#""platform":"macos""#, r#""platform":1"#, ClaimsError::Invalid),
       // Each platform has exactly one key hardware.
-      (r#""hw":"secure-enclave""#, r#""hw":"tpm""#, ClaimsError::Invalid),
       (r#""platform":"macos""#, r#""platform":"linux""#, ClaimsError::Invalid),
       (r#""platform":"macos""#, r#""platform":"windows""#, ClaimsError::Invalid),
       (r#""name":"sam-mbp""#, r#""name":"""#, ClaimsError::Invalid),
-      (r#""name":"sam-mbp""#, r#""name":"sam\nmbp""#, ClaimsError::Invalid),
       (r#""name":"sam-mbp""#, r#""name":"sam\u0000""#, ClaimsError::Invalid),
       (r#","hw":"secure-enclave""#, "", ClaimsError::Missing),
-      (r#""keys":{"dk""#, r#""keys":{"xk""#, ClaimsError::Missing),
       (
         r#""alg":"ES256+ML-DSA-87""#,
         r#""alg":"ES384+ML-DSA-87""#,
         ClaimsError::Invalid,
       ),
-      (r#""kty":"AKP""#, r#""kty":"AKP","priv":"AA""#, ClaimsError::Invalid),
-    ] {
+    ];
+    let run = if cfg!(miri) { 6 } else { cases.len() };
+    for (from, to, error) in cases.into_iter().take(run) {
       let bad = json.replacen(from, to, 1);
       assert_ne!(bad, json, "{from}");
       assert_eq!(EnrollmentClaims::from_json(bad.as_bytes()), Err(error), "{from}");

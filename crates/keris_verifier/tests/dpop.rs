@@ -26,9 +26,14 @@ const URI: &str = "https://api.elide.cloud/v1/projects/elide-dev/elide";
 mod support {
   use super::*;
 
+  /// The vector file, parsed once per test process: each parse costs seconds under Miri.
+  pub(super) fn vectors() -> &'static Value {
+    static PARSED: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| serde_json::from_str(VECTORS).unwrap());
+    &PARSED
+  }
+
   pub(super) fn text(pointer: &str) -> String {
-    let vectors: Value = serde_json::from_str(VECTORS).unwrap();
-    vectors.pointer(pointer).and_then(Value::as_str).unwrap().to_owned()
+    vectors().pointer(pointer).and_then(Value::as_str).unwrap().to_owned()
   }
 
   pub(super) fn bound() -> String {

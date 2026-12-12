@@ -178,6 +178,10 @@ mod tests {
   }
 
   #[test]
+  #[cfg_attr(
+    miri,
+    ignore = "P-256 key derivation under Miri takes minutes; cryptographic backends are tested natively and on WASM"
+  )]
   fn sealing_fails_when_hpke_asks_for_anything_else() {
     // DHKEM(P-256) draws a 32-byte ikmE, not 48: the seal must fail, not use padded bytes.
     let (_, public) = DhP256HkdfSha256::derive_keypair(&[9; 32]);

@@ -1,5 +1,8 @@
 //! Opening `epy`: the vector sealed by the independent HPKE implementation in
 //! `vectors/gen_vectors.py`, and every rejection of verification steps 2 to 6.
+//!
+//! Under Miri one HPKE open takes minutes, so only the checks that reject before opening run
+//! there; everything runs natively and on WASM.
 #![cfg(feature = "epy")]
 
 use hpke::aead::AesGcm256;
@@ -138,6 +141,10 @@ mod support {
 use support::*;
 
 #[test]
+#[cfg_attr(
+  miri,
+  ignore = "HPKE under Miri takes minutes per open; cryptographic backends are tested natively and on WASM"
+)]
 fn opens_the_independently_sealed_vector() {
   let f = fixture();
   let epy = text(&f.v, "/epy");
@@ -189,7 +196,7 @@ fn opens_the_epy_of_a_verified_device_token() {
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "HPKE under Miri takes minutes per open; `opens_the_independently_sealed_vector` keeps an opening path there"
+  ignore = "HPKE under Miri takes minutes per open; cryptographic backends are tested natively and on WASM"
 )]
 fn rejects_wrong_keys_and_bindings() {
   let f = fixture();
@@ -242,7 +249,7 @@ fn rejects_wrong_keys_and_bindings() {
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "HPKE under Miri takes minutes per open; `opens_the_independently_sealed_vector` keeps an opening path there"
+  ignore = "HPKE under Miri takes minutes per open; cryptographic backends are tested natively and on WASM"
 )]
 fn the_psk_id_is_bound_into_the_key_schedule() {
   let f = fixture();
@@ -261,7 +268,7 @@ fn the_psk_id_is_bound_into_the_key_schedule() {
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "HPKE under Miri takes minutes per open; `opens_the_independently_sealed_vector` keeps an opening path there"
+  ignore = "HPKE under Miri takes minutes per open; cryptographic backends are tested natively and on WASM"
 )]
 fn rejects_tampering() {
   let f = fixture();
@@ -309,7 +316,7 @@ fn rejects_tampering() {
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "HPKE under Miri takes minutes per open; `opens_the_independently_sealed_vector` keeps an opening path there"
+  ignore = "HPKE under Miri takes minutes per open; cryptographic backends are tested natively and on WASM"
 )]
 fn checks_the_plaintext() {
   let f = fixture();
@@ -341,7 +348,7 @@ fn checks_the_plaintext() {
 #[test]
 #[cfg_attr(
   miri,
-  ignore = "HPKE under Miri takes minutes per open; `opens_the_independently_sealed_vector` keeps an opening path there"
+  ignore = "HPKE under Miri takes minutes per open; cryptographic backends are tested natively and on WASM"
 )]
 fn rejects_base_mode() {
   let f = fixture();
