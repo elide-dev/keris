@@ -27,6 +27,21 @@ mod support {
     serde_json::from_str(VECTORS).unwrap()
   }
 
+  /// An object holding only the named top-level members of the vector file, each parsed from its
+  /// own text: under Miri, parsing the whole 157 KB file costs about 15 s on CI.
+  pub(super) fn members(names: &[&str]) -> Value {
+    let mut object = serde_json::Map::new();
+    for &name in names {
+      let (_, rest) = VECTORS.split_once(&format!("\n  \"{name}\": ")).unwrap();
+      let text = rest
+        .split_once("\n  \"")
+        .map_or_else(|| rest.rsplit_once("\n}").unwrap().0, |(member, _)| member);
+      let value = serde_json::from_str(text.trim_end().trim_end_matches(',')).unwrap();
+      object.insert(name.to_owned(), value);
+    }
+    Value::Object(object)
+  }
+
   pub(super) fn tokens(value: &Value, path: &str, out: &mut Vec<(String, String)>) {
     let Value::Object(map) = value else { return };
     for (key, child) in map {
@@ -97,7 +112,7 @@ mod support {
   }
 }
 
-use support::{composite_key, round_trip, text, token, tokens, vectors};
+use support::{composite_key, members, round_trip, text, token, tokens, vectors};
 
 #[test]
 fn every_vector_token_is_well_framed() {
@@ -115,36 +130,36 @@ fn every_vector_token_is_well_framed() {
 
 #[test]
 fn every_vector_token_round_trips_through_its_types() {
-  let v = vectors();
+  // Under Miri, only the small tokens: each composite token costs 30 to 50 s there on CI, and each
+  // already round-trips under Miri in one test of its own (the device token in
+  // `mtls_thumbprint_recomputes`, the sudo token in `content_digest_recomputes_from_the_body`, the
+  // `epy` device token in `the_epy_vector_has_the_layout_the_spec_requires`), while
+  // `claims::enrollment::tests::round_trips` covers the enrollment claims.
+  let v = if cfg!(miri) {
+    members(&["tier1_ssh_token", "tier2_dpop", "ssh_key_types"])
+  } else {
+    vectors()
+  };
   let (_, ssh, _) = round_trip::<SshClaims>(&v, "/tier1_ssh_token");
   assert_eq!(ssh.check_lifetime(), Ok(()));
   assert_eq!(ssh.cnf, None);
-  let (_, enrollment, _) = round_trip::<EnrollmentClaims>(&v, "/enrollment_statement");
-  assert_eq!(enrollment.check_lifetime(), Ok(()));
-  // Under Miri, where each device token takes tens of seconds, one of the three: they take the
-  // same path, and `mtls_thumbprint_recomputes` round-trips the certificate-bound one there.
-  let devices: &[&str] = if cfg!(miri) {
-    &["/tier3_device_token"]
-  } else {
-    &[
-      "/enrollment_pop_device_token",
-      "/tier3_device_token",
-      "/mtls/bound_device_token",
-    ]
-  };
-  for &pointer in devices {
-    let (_, device, _) = round_trip::<DeviceClaims>(&v, pointer);
-    assert_eq!(device.check_lifetime(), Ok(()), "{pointer}");
-  }
-  let (_, sudo, _) = round_trip::<SudoClaims>(&v, "/tier4_sudo_token");
-  assert_eq!(sudo.check_lifetime(), Ok(()));
   let (_, bound, _) = round_trip::<SshClaims>(&v, "/tier2_dpop/bound_ssh_token");
   assert_eq!(bound.max_lifetime(), 86_400);
   assert_eq!(bound.check_lifetime(), Ok(()));
   round_trip::<DpopProofClaims>(&v, "/tier2_dpop/proof");
-  // The token exchange, natively only: under Miri the two composite tokens take the same paths as
-  // the device and sudo tokens above.
   if !cfg!(miri) {
+    let (_, enrollment, _) = round_trip::<EnrollmentClaims>(&v, "/enrollment_statement");
+    assert_eq!(enrollment.check_lifetime(), Ok(()));
+    for pointer in [
+      "/enrollment_pop_device_token",
+      "/tier3_device_token",
+      "/mtls/bound_device_token",
+    ] {
+      let (_, device, _) = round_trip::<DeviceClaims>(&v, pointer);
+      assert_eq!(device.check_lifetime(), Ok(()), "{pointer}");
+    }
+    let (_, sudo, _) = round_trip::<SudoClaims>(&v, "/tier4_sudo_token");
+    assert_eq!(sudo.check_lifetime(), Ok(()));
     let (_, exchange, _) = round_trip::<SudoClaims>(&v, "/token_exchange/exchange_sudo_token");
     assert_eq!(exchange.check_lifetime(), Ok(()));
     let (header, access, _) = round_trip::<AccessTokenClaims>(&v, "/token_exchange/access_token");
@@ -153,16 +168,21 @@ fn every_vector_token_round_trips_through_its_types() {
     assert_eq!(header.kid().to_string(), "srv-sig-2026-12");
   }
   // One SSH token per other SSH key type; its key parses, matches `kid` and `alg`, and is the
-  // SSHSIG's key.
+  // SSHSIG's key. Every key parses under Miri; the token round trip there is for one ECDSA and one
+  // FIDO key, since the six tokens share the SSHSIG path.
   let types = v.pointer("/ssh_key_types").and_then(Value::as_object).unwrap();
   for (alg, vector) in types.iter().filter(|(name, _)| *name != "no_user_presence") {
+    let key: SshPublicKey = vector["public_key"].as_str().unwrap().parse().unwrap();
+    assert_eq!(key.algorithm().as_str(), alg.as_str());
+    assert_eq!(key.fingerprint().to_string(), vector["fingerprint"].as_str().unwrap());
+    if cfg!(miri) && !["SSHSIG-ECDSA-P256", "SSHSIG-SK-ED25519"].contains(&alg.as_str()) {
+      continue;
+    }
     let (header, claims, signature) = round_trip::<SshClaims>(&v, &format!("/ssh_key_types/{alg}"));
     assert_eq!(claims.check_lifetime(), Ok(()), "{alg}");
-    let key: SshPublicKey = vector["public_key"].as_str().unwrap().parse().unwrap();
     assert_eq!(header.alg().as_str(), alg.as_str());
     assert_eq!(key.algorithm(), header.alg(), "{alg}");
     assert_eq!(*header.kid(), Kid::Ssh(key.fingerprint()), "{alg}");
-    assert_eq!(key.fingerprint().to_string(), vector["fingerprint"].as_str().unwrap());
     assert_eq!(SshSig::parse(&signature).unwrap().public_key(), &key, "{alg}");
   }
   assert_eq!(types.len(), 7);
@@ -170,7 +190,7 @@ fn every_vector_token_round_trips_through_its_types() {
 
 #[test]
 fn the_epy_vector_has_the_layout_the_spec_requires() {
-  let v = vectors();
+  let v = members(&["epy"]);
   let (_, device, _) = round_trip::<DeviceClaims>(&v, "/epy/device_token");
   let value = device.epy.unwrap();
   assert_eq!(value, text(&v, "/epy/epy"));
@@ -278,7 +298,13 @@ fn key_ids_recompute_from_the_public_keys() {
 
 #[test]
 fn ssh_fingerprint_and_sshsig_signatures() {
-  let v = vectors();
+  // Under Miri, without the 10.5 KB enrollment statement, about 50 s there on CI: the two SSH
+  // tokens take the same SSHSIG path, and `sshsig` unit tests cover the `enroll` namespace.
+  let v = if cfg!(miri) {
+    members(&["ssh_public_key", "ssh_fingerprint", "tier1_ssh_token", "tier2_dpop"])
+  } else {
+    vectors()
+  };
   let key = SshPublicKey::from_openssh(text(&v, "/ssh_public_key")).unwrap();
   assert_eq!(key.fingerprint().to_string(), text(&v, "/ssh_fingerprint"));
   assert_eq!(key.algorithm(), Algorithm::SshsigEd25519);
@@ -301,12 +327,18 @@ fn ssh_fingerprint_and_sshsig_signatures() {
   };
   check("/tier1_ssh_token", Namespace::Jwt, TokenType::Ssh);
   check("/tier2_dpop/bound_ssh_token", Namespace::Jwt, TokenType::Ssh);
-  check("/enrollment_statement", Namespace::Enroll, TokenType::Enrollment);
+  if !cfg!(miri) {
+    check("/enrollment_statement", Namespace::Enroll, TokenType::Enrollment);
+  }
 }
 
 #[test]
 fn composite_signatures_split_by_algorithm() {
-  let v = vectors();
+  let v = if cfg!(miri) {
+    members(&["tier3_device_token", "tier4_sudo_token"])
+  } else {
+    vectors()
+  };
   // Under Miri, one token of each type: the other two device tokens split the same way.
   let tokens: &[&str] = if cfg!(miri) {
     &["/tier3_device_token", "/tier4_sudo_token"]
@@ -339,7 +371,7 @@ fn composite_signatures_split_by_algorithm() {
 
 #[test]
 fn dpop_binding_values_recompute() {
-  let v = vectors();
+  let v = members(&["tier2_dpop"]);
   let bound_token = token(&v, "/tier2_dpop/bound_ssh_token");
   let (_, bound, _) = round_trip::<SshClaims>(&v, "/tier2_dpop/bound_ssh_token");
   let (header, proof, signature) = round_trip::<DpopProofClaims>(&v, "/tier2_dpop/proof");
@@ -357,7 +389,7 @@ fn dpop_binding_values_recompute() {
 
 #[test]
 fn mtls_thumbprint_recomputes() {
-  let v = vectors();
+  let v = members(&["mtls"]);
   let der = Base64::decode_vec(text(&v, "/mtls/certificate_der_base64")).unwrap();
   let x5t = x5t_s256(&der);
   assert_eq!(x5t, text(&v, "/mtls/x5t#S256"));
@@ -368,7 +400,7 @@ fn mtls_thumbprint_recomputes() {
 
 #[test]
 fn content_digest_recomputes_from_the_body() {
-  let v = vectors();
+  let v = members(&["tier4_request", "tier4_sudo_token"]);
   let digest = ContentDigest::of(text(&v, "/tier4_request/body").as_bytes());
   assert_eq!(digest.to_string(), text(&v, "/tier4_request/content_digest"));
   let (_, sudo, _) = round_trip::<SudoClaims>(&v, "/tier4_sudo_token");

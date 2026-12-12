@@ -78,7 +78,7 @@ mod hpke1;
 
 #[cfg(feature = "access")]
 pub use access::{AccessToken, IssuedAccessToken, SignedRequest};
-pub use context::{Context, HttpRequest, PinnedKey};
+pub use context::{Context, GitHubAccount, HttpRequest, PinnedKey};
 #[cfg(feature = "ssh")]
 pub use dpop::{DpopProof, DpopVerified};
 pub use enrollment::{EnrollmentSigner, EnrollmentStatement};

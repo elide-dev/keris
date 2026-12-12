@@ -255,11 +255,15 @@ fn the_psk_id_is_bound_into_the_key_schedule() {
   let f = fixture();
   let header = f.header();
   // Sealed with the right secret but another psk_id fed to HPKE than the header names.
-  let sealed = f.seal_raw(&header.aad().unwrap(), b"{}", Some((f.secret.expose(), b"another id")));
+  let sealed = f.seal_raw(
+    &header.aad().unwrap(),
+    b"{}",
+    Some((f.secret.expose(), b"another id, 16+ B")),
+  );
   assert_eq!(f.open(&sealed), Err(EpyOpenError::Decryption));
   // A header naming another psk_id than the one sealed with.
   let mut renamed = header.clone();
-  renamed.psk_id = base64url::encode(b"another id");
+  renamed.psk_id = base64url::encode(b"another id, 16+ B");
   let sealed = f.seal(&header, b"{}");
   let swapped = sealed.replacen(&header.aad().unwrap(), &renamed.aad().unwrap(), 1);
   assert_eq!(f.open(&swapped), Err(EpyOpenError::Decryption));

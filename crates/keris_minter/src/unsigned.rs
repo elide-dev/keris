@@ -28,6 +28,12 @@ pub(crate) fn signing_input(header: &str, payload: &str) -> String {
 
 /// Appends the signature and checks size, against the limit for `typ`, and framing.
 fn assemble(typ: TokenType, signing_input: &str, signature: &[u8]) -> Result<String, MintError> {
+  // The length is known before encoding: unpadded base64url is four characters per three bytes,
+  // rounded up. Refusing here skips encoding a 4,627-byte ML-DSA-87 signature for nothing.
+  let encoded_len = signature.len().saturating_mul(4).div_ceil(3);
+  if signing_input.len().saturating_add(1).saturating_add(encoded_len) > typ.max_bytes() {
+    return Err(MintError::TooLarge);
+  }
   let token = format!("{signing_input}.{}", base64url::encode(signature));
   if token.len() > typ.max_bytes() {
     return Err(MintError::TooLarge);

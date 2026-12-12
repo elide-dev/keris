@@ -62,7 +62,8 @@ fuzz_target!(|data: &[u8]| {
         let pin = PinnedKey { key: &DEVICE, sub, expires_at: IAT + 86_400, revoked: false };
         let ssh = EnrollmentStatement::parse(token).unwrap().verify_ssh(&account, &context);
         assert_eq!(ssh.err(), Some(VerifyError::UnknownKey));
-        let _ = statement.verify_renewal(&pin, &context);
+        let github = keris_verifier::GitHubAccount { sub, login: "sgammon" };
+        let _ = statement.verify_renewal(&pin, &github, &context);
       }
       _ => {}
     }

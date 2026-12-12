@@ -1,5 +1,6 @@
 //! Tokens signed by an enrolled composite key: the device token (section "Device token") and
-//! the sudo token in its direct form (section "Sudo token, direct form").
+//! the sudo token in its direct form (section "Sudo token, direct form") and its exchange form
+//! (section "Sudo token for the exchange").
 
 use keris_core::claims::{Claims, DEVICE_TOKEN_MAX_LIFETIME, DeviceClaims, SudoClaims, SudoRequest};
 use keris_core::{
@@ -153,6 +154,50 @@ impl<'a> SudoToken<'a> {
       return Err(VerifyError::Request);
     };
     check_request(htm, htu, content_digest.as_ref(), request)?;
+    let (jti, exp) = (claims.jti.clone(), claims.exp);
+    Ok(Unconsumed::new(header, claims, &jti, exp))
+  }
+}
+
+impl SudoToken<'_> {
+  /// Verifies a sudo token in its exchange form, as the issuer's token endpoint receives it
+  /// (step 3 of section "Exchange"): the checks of the direct form against the pinned sudo key,
+  /// with the token endpoint as the audience, and in place of the request binding, that the token
+  /// is in the exchange form and that `scope` and `resource`, the request's parameters, are byte
+  /// for byte the token's `scope` and `resource` claims. The single-use check (step 4) is the
+  /// caller's, through [`Unconsumed`], and so is the policy check (step 5).
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`VerifyError`] of the first check that fails: [`VerifyError::Request`] when
+  /// the token is in the direct form, or its `scope` differs from `scope` or its `resource` from
+  /// `resource`.
+  pub fn verify_exchange(
+    self,
+    pin: &PinnedKey<'_>,
+    context: &Context<'_>,
+    scope: &str,
+    resource: &str,
+  ) -> Result<Unconsumed<SudoClaims>, VerifyError> {
+    self.check_signed(pin, context, KeyRole::Sudo)?;
+    let (header, claims, _) = self.token.into_parts();
+    if claims.sub != pin.sub {
+      return Err(VerifyError::Subject);
+    }
+    context.check_audience(&claims.aud)?;
+    context.check_time(claims.iat, claims.exp, keris_core::claims::SUDO_TOKEN_MAX_LIFETIME)?;
+    check_binding(claims.cnf.as_ref(), context, Some(pin.key.ec()))?;
+    let SudoRequest::Exchange {
+      scope: claimed_scope,
+      resource: claimed_resource,
+    } = &claims.request
+    else {
+      return Err(VerifyError::Request);
+    };
+    // What the user approved is what is issued: the same scopes, for the same resource server.
+    if claimed_scope.as_bytes() != scope.as_bytes() || claimed_resource.as_bytes() != resource.as_bytes() {
+      return Err(VerifyError::Request);
+    }
     let (jti, exp) = (claims.jti.clone(), claims.exp);
     Ok(Unconsumed::new(header, claims, &jti, exp))
   }

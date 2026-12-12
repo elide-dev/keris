@@ -112,6 +112,27 @@ impl PinnedKey<'_> {
   }
 }
 
+/// A GitHub account as GitHub reports it now: the numeric ID and the current login. For a
+/// renewal, the server confirms the login still resolves to the ID (section "Enrollment rules").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GitHubAccount<'a> {
+  /// The GitHub account.
+  pub sub: Subject,
+  /// The account's current login, in GitHub's canonical case.
+  pub login: &'a str,
+}
+
+impl GitHubAccount<'_> {
+  /// `sub` must be this account, and `preferred_username` its login. GitHub logins are
+  /// case-insensitive, so the login is compared without regard to ASCII case.
+  pub(crate) fn check_identity(&self, sub: Subject, preferred_username: &str) -> Result<(), VerifyError> {
+    if sub != self.sub || !preferred_username.eq_ignore_ascii_case(self.login) {
+      return Err(VerifyError::Subject);
+    }
+    Ok(())
+  }
+}
+
 /// The facts of the HTTP request a token arrived with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HttpRequest<'a> {

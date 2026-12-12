@@ -46,10 +46,29 @@ impl SudoTokenBuilder {
     )
   }
 
-  /// Starts an exchange-form token requesting `scope` from the issuer's token endpoint `aud`.
+  /// Starts an exchange-form token requesting `scope` from the issuer's token endpoint `aud`, for
+  /// the resource server whose serialized HTTPS origin is `resource` (`https://host` or
+  /// `https://host:port`, lowercase, no path). Write the request with
+  /// [`crate::exchange_request_body`], which takes `scope` and `resource` from the token.
   #[must_use]
-  pub fn exchange(sub: Subject, aud: impl Into<String>, iat: u64, jti: Jti, scope: impl Into<String>) -> Self {
-    Self::with_request(sub, aud.into(), iat, jti, SudoRequest::Exchange { scope: scope.into() })
+  pub fn exchange(
+    sub: Subject,
+    aud: impl Into<String>,
+    iat: u64,
+    jti: Jti,
+    scope: impl Into<String>,
+    resource: impl Into<String>,
+  ) -> Self {
+    Self::with_request(
+      sub,
+      aud.into(),
+      iat,
+      jti,
+      SudoRequest::Exchange {
+        scope: scope.into(),
+        resource: resource.into(),
+      },
+    )
   }
 
   fn with_request(sub: Subject, aud: String, iat: u64, jti: Jti, request: SudoRequest) -> Self {
@@ -107,7 +126,8 @@ impl SudoTokenBuilder {
   /// Returns [`MintError::KeyRole`] when `kid` is not a sudo key, [`MintError::Header`] when
   /// `alg` is not a composite, [`MintError::Lifetime`] when the lifetime is zero or over 60
   /// seconds, and [`MintError::Claims`] for an empty claim, an invalid method, a `htu` with a
-  /// query or fragment, a malformed scope, or a content digest on the exchange form.
+  /// query or fragment, a malformed scope, a `resource` that is not a serialized HTTPS origin,
+  /// or a content digest on the exchange form.
   pub fn build(self, alg: Algorithm, kid: CompositeKeyId) -> Result<UnsignedCompositeToken, MintError> {
     if kid.role() != KeyRole::Sudo {
       return Err(MintError::KeyRole);

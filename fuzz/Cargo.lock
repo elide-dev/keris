@@ -428,6 +428,7 @@ name = "keris-fuzz"
 version = "0.0.0"
 dependencies = [
  "keris_core",
+ "keris_issuer",
  "keris_verifier",
  "libfuzzer-sys",
 ]
@@ -440,6 +441,16 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
+name = "keris_issuer"
+version = "0.1.0"
+dependencies = [
+ "keris_core",
+ "keris_verifier",
  "thiserror",
  "zeroize",
 ]

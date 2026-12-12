@@ -7,10 +7,13 @@
 
 use core::fmt;
 
+use base64ct::{Base64UrlUnpadded, Encoding};
+use zeroize::Zeroize;
+
 use crate::claims::{MAX_CLOCK_SKEW, MAX_ENROLLMENT_VALIDITY, Subject};
 use crate::device_secret::DeviceSecret;
 use crate::epy::psk_id_is_valid;
-use crate::json::{self, Json, Member, Object};
+use crate::json::{self, Json, Member, Object, ObjectWriter};
 use crate::kid::{CompositeKeyId, KeyRole};
 
 /// Why an enrollment response is unacceptable. Deliberately coarse: it never says anything about
@@ -70,6 +73,81 @@ pub struct EnrollmentResponse {
 }
 
 impl EnrollmentResponse {
+  /// A response for the server to send: the account and login stored with the pin, the key IDs
+  /// of the pinned device and sudo keys, the expiry, and with the `epy` profile the device
+  /// secret.
+  ///
+  /// Only the members' form is checked here. That the values are the ones the server pinned is
+  /// the server's to ensure; `keris_issuer` builds the response from its pin record.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`EnrollmentResponseError::Invalid`] when `dk` is not a device key ID, `sk` is not
+  /// a sudo key ID, or `preferred_username` is not a GitHub login.
+  pub fn new(
+    sub: Subject,
+    preferred_username: impl Into<String>,
+    dk: CompositeKeyId,
+    sk: CompositeKeyId,
+    expires_at: u64,
+    secret: Option<EnrollmentSecret>,
+  ) -> Result<Self, EnrollmentResponseError> {
+    let preferred_username = preferred_username.into();
+    crate::claims::github_login(&preferred_username).map_err(|_| EnrollmentResponseError::Invalid)?;
+    if dk.role() != KeyRole::Device || sk.role() != KeyRole::Sudo {
+      return Err(EnrollmentResponseError::Invalid);
+    }
+    Ok(Self {
+      sub,
+      preferred_username,
+      dk,
+      sk,
+      expires_at,
+      secret,
+    })
+  }
+
+  /// The response as compact JSON, members in the order of the specification's example: `sub`,
+  /// `preferred_username`, `dk`, `sk`, `expires_at`, then `psk_id` and `psk` when there is a
+  /// device secret.
+  ///
+  /// The text is built in one allocation of its final size, so no partial copy of the secret is
+  /// left behind in memory a growing buffer gave up, and it is overwritten with zeros when the
+  /// returned value is dropped.
+  #[must_use]
+  pub fn to_json(&self) -> EnrollmentResponseJson {
+    let mut head = ObjectWriter::new()
+      .str("sub", &self.sub.to_string())
+      .str("preferred_username", &self.preferred_username)
+      .str("dk", &self.dk.to_string())
+      .str("sk", &self.sk.to_string())
+      .uint("expires_at", self.expires_at);
+    let Some(secret) = &self.secret else {
+      return EnrollmentResponseJson(head.finish());
+    };
+    head = head.str("psk_id", &secret.psk_id);
+    let mut head = head.finish();
+    // The closing brace goes back on after `psk`.
+    head.pop();
+    let mut psk = [0u8; DEVICE_SECRET_BASE64_LEN];
+    let mut json = String::with_capacity(
+      head
+        .len()
+        .saturating_add(PSK_MEMBER.len())
+        .saturating_add(DEVICE_SECRET_BASE64_LEN)
+        .saturating_add(2),
+    );
+    json.push_str(&head);
+    json.push_str(PSK_MEMBER);
+    // Unpadded base64url of 32 bytes is always 43 characters, so this cannot fail.
+    if let Ok(encoded) = Base64UrlUnpadded::encode(secret.secret.expose(), &mut psk) {
+      json.push_str(encoded);
+    }
+    psk.zeroize();
+    json.push_str("\"}");
+    EnrollmentResponseJson(json)
+  }
+
   /// Parses an enrollment response body.
   ///
   /// The device secret is decoded straight from the response text into a [`DeviceSecret`], and
@@ -187,6 +265,21 @@ pub struct EnrollmentSecret {
 }
 
 impl EnrollmentSecret {
+  /// A device secret with its `psk_id`, for the server to send: unpadded base64url, at most
+  /// [`crate::MAX_PSK_ID_LEN`] characters, of at least [`crate::MIN_PSK_ID_BYTES`] bytes
+  /// (sections "Encrypted payload protected header" and "Device secret").
+  ///
+  /// # Errors
+  ///
+  /// Returns [`EnrollmentResponseError::Invalid`] for a `psk_id` not in that form.
+  pub fn new(psk_id: impl Into<String>, secret: DeviceSecret) -> Result<Self, EnrollmentResponseError> {
+    let psk_id = psk_id.into();
+    if !psk_id_is_valid(&psk_id) {
+      return Err(EnrollmentResponseError::Invalid);
+    }
+    Ok(Self { psk_id, secret })
+  }
+
   fn from_members(psk: Option<&Json>, psk_id: Option<&Json>) -> Result<Option<Self>, EnrollmentResponseError> {
     match (psk, psk_id) {
       (None, None) => Ok(None),
@@ -221,6 +314,45 @@ impl EnrollmentSecret {
   #[must_use]
   pub fn into_parts(self) -> (String, DeviceSecret) {
     (self.psk_id, self.secret)
+  }
+}
+
+/// The member that carries the device secret, up to its opening quote.
+const PSK_MEMBER: &str = ",\"psk\":\"";
+
+/// The length of a device secret in unpadded base64url.
+const DEVICE_SECRET_BASE64_LEN: usize = 43;
+
+/// An enrollment response as JSON text, from [`EnrollmentResponse::to_json`].
+///
+/// It may carry the device secret, so `Debug` never shows it and its bytes are overwritten with
+/// zeros when it is dropped. Send it with `Cache-Control: no-store` (section "Device secret").
+pub struct EnrollmentResponseJson(String);
+
+impl EnrollmentResponseJson {
+  /// The JSON text.
+  #[must_use]
+  pub fn as_str(&self) -> &str {
+    &self.0
+  }
+
+  /// The JSON text as bytes, for the response body.
+  #[must_use]
+  pub fn as_bytes(&self) -> &[u8] {
+    self.0.as_bytes()
+  }
+}
+
+impl Drop for EnrollmentResponseJson {
+  fn drop(&mut self) {
+    // `into_bytes` hands over the same allocation, so this wipes the text in place.
+    core::mem::take(&mut self.0).into_bytes().as_mut_slice().zeroize();
+  }
+}
+
+impl fmt::Debug for EnrollmentResponseJson {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("EnrollmentResponseJson(..)")
   }
 }
 
@@ -368,6 +500,12 @@ mod tests {
       ),
       (psk_id, r#""psk_id":"""#, EnrollmentResponseError::Invalid),
       (psk_id, r#""psk_id":"n9n6 igTr""#, EnrollmentResponseError::Invalid),
+      // 15 bytes, one short of the minimum.
+      (
+        psk_id,
+        r#""psk_id":"n9n6igTrfFuGn2lDUiHL""#,
+        EnrollmentResponseError::Invalid,
+      ),
       (psk_id, r#""psk_id":7"#, EnrollmentResponseError::Invalid),
       // The members every response carries.
       (r#""sub":"github:171284","#, "", EnrollmentResponseError::Missing),
@@ -409,6 +547,37 @@ mod tests {
     assert_eq!(parse(&long).err(), Some(EnrollmentResponseError::Invalid));
     for bad in ["", "[]", "\"psk\"", "{", "null"] {
       assert_eq!(parse(bad).err(), Some(EnrollmentResponseError::Json), "{bad}");
+    }
+  }
+
+  #[test]
+  fn writes_the_example_response_and_reads_it_back() {
+    let (sub, dk, sk) = enrolled();
+    let secret = EnrollmentSecret::new("n9n6igTrfFuGn2lDUiHL0Q", DeviceSecret::new(SECRET)).unwrap();
+    let response = EnrollmentResponse::new(sub, "sgammon", dk, sk, 1_804_795_740, Some(secret)).unwrap();
+    let json = response.to_json();
+    assert_eq!(json.as_str(), RESPONSE);
+    assert_eq!(json.as_bytes(), RESPONSE.as_bytes());
+    assert_eq!(format!("{json:?}"), "EnrollmentResponseJson(..)");
+    let parsed = parse(json.as_str()).unwrap();
+    assert_eq!(parsed.secret().unwrap().secret().expose(), &SECRET);
+    let core = EnrollmentResponse::new(sub, "sgammon", dk, sk, 1_804_795_740, None).unwrap();
+    assert_eq!(core.to_json().as_str(), RESPONSE.replace(EPY_MEMBERS, ""));
+  }
+
+  #[test]
+  fn refuses_to_write_malformed_members() {
+    let (sub, dk, sk) = enrolled();
+    let invalid = Some(EnrollmentResponseError::Invalid);
+    assert_eq!(EnrollmentResponse::new(sub, "sgammon", sk, dk, 1, None).err(), invalid);
+    assert_eq!(EnrollmentResponse::new(sub, "sgammon", dk, dk, 1, None).err(), invalid);
+    assert_eq!(EnrollmentResponse::new(sub, "", dk, sk, 1, None).err(), invalid);
+    for psk_id in ["", "n9n6 igTr", "AA==", "n9n6igTrfFuGn2lDUiHL", &"A".repeat(129)] {
+      assert_eq!(
+        EnrollmentSecret::new(psk_id, DeviceSecret::new(SECRET)).err(),
+        invalid,
+        "{psk_id}"
+      );
     }
   }
 

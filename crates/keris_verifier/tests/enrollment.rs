@@ -9,7 +9,7 @@ use keris_core::claims::{DeviceInfo, EnrollmentKeys, Platform};
 use keris_core::{CompositePublicKey, KeyRole, Subject, TokenType, base64url};
 use keris_minter::software::{SoftwareCompositeKey, vector_seed};
 use keris_minter::{CompositeSigner, DeviceTokenBuilder, EnrollmentBuilder, Jti};
-use keris_verifier::{Context, EnrollmentSigner, EnrollmentStatement, PinnedKey, VerifyError};
+use keris_verifier::{Context, EnrollmentSigner, EnrollmentStatement, GitHubAccount, PinnedKey, VerifyError};
 use serde_json::Value;
 // In a JS host, `#[test]` is wasm-bindgen-test's attribute, so the same tests run there.
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -45,6 +45,14 @@ mod support {
   /// A composite key that is not the vector's.
   pub(super) fn other_key(role: KeyRole) -> SoftwareCompositeKey {
     SoftwareCompositeKey::from_seeds(role, &vector_seed("other ec"), &vector_seed("other pq")).unwrap()
+  }
+
+  /// The vector account, as GitHub reports it.
+  pub(super) fn github() -> GitHubAccount<'static> {
+    GitHubAccount {
+      sub: sub(),
+      login: "SGammon",
+    }
   }
 
   pub(super) fn pin(key: &CompositePublicKey) -> PinnedKey<'_> {
@@ -230,7 +238,9 @@ fn a_renewal_verifies_against_the_current_device_key() {
   let context = Context::new(IAT, ENROLL);
   let parsed = EnrollmentStatement::parse(&statement).unwrap();
   assert_eq!(parsed.signer(), EnrollmentSigner::Device(current.kid()));
-  let unconsumed = parsed.verify_renewal(&pin(current.public_key()), &context).unwrap();
+  let unconsumed = parsed
+    .verify_renewal(&pin(current.public_key()), &github(), &context)
+    .unwrap();
   // Possession is proven by the new device key, not the current one.
   let proof = possession(&next_device, ENROLL);
   assert!(unconsumed.verify_possession(&proof, &context).is_ok());
@@ -256,7 +266,7 @@ fn a_renewal_verifies_against_the_current_device_key() {
   ] {
     let result = EnrollmentStatement::parse(&statement)
       .unwrap()
-      .verify_renewal(&bad_pin, &context);
+      .verify_renewal(&bad_pin, &github(), &context);
     assert_eq!(result.err(), Some(VerifyError::UnknownKey));
   }
   let other_account = PinnedKey {
@@ -265,13 +275,32 @@ fn a_renewal_verifies_against_the_current_device_key() {
   };
   let result = EnrollmentStatement::parse(&statement)
     .unwrap()
-    .verify_renewal(&other_account, &context);
+    .verify_renewal(&other_account, &github(), &context);
   assert_eq!(result.err(), Some(VerifyError::Subject));
+  // GitHub must still report the statement's account and login; a login that changed hands
+  // or an account that is not the pin's is refused before any jti is handed out.
+  for account in [
+    GitHubAccount {
+      login: "someone-else",
+      ..github()
+    },
+    GitHubAccount {
+      sub: Subject::github(1).unwrap(),
+      ..github()
+    },
+  ] {
+    let result =
+      EnrollmentStatement::parse(&statement)
+        .unwrap()
+        .verify_renewal(&pin(current.public_key()), &account, &context);
+    assert_eq!(result.err(), Some(VerifyError::Subject), "{account:?}");
+  }
   // Signed with another token type's ML-DSA context.
   let cross = resign(&statement, &current, TokenType::Device.ml_dsa_context());
-  let result = EnrollmentStatement::parse(&cross)
-    .unwrap()
-    .verify_renewal(&pin(current.public_key()), &context);
+  let result =
+    EnrollmentStatement::parse(&cross)
+      .unwrap()
+      .verify_renewal(&pin(current.public_key()), &github(), &context);
   assert_eq!(result.err(), Some(VerifyError::Signature));
   #[cfg(feature = "ssh")]
   {

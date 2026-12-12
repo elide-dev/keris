@@ -8,6 +8,7 @@ use super::{
 use crate::digest::ContentDigest;
 use crate::header::JwsHeader;
 use crate::json::{Object, ObjectWriter};
+use crate::origin::is_https_origin;
 use crate::typ::TokenType;
 
 /// What a sudo token authorizes.
@@ -22,17 +23,20 @@ pub enum SudoRequest {
     /// The `Content-Digest` of the request body, when it has one.
     content_digest: Option<ContentDigest>,
   },
-  /// The exchange form: the scopes requested from the issuer.
+  /// The exchange form: the scopes requested from the issuer, for one resource server.
   Exchange {
     /// Space-separated scopes.
     scope: String,
+    /// The resource server the access token is for: its serialized HTTPS origin, which the
+    /// exchange request's `resource` parameter must equal byte for byte.
+    resource: String,
   },
 }
 
 /// The claims of a sudo token.
 ///
 /// Serialized in the order `sub`, `aud`, `iat`, `exp`, `jti`, then `htm`, `htu`,
-/// `content_digest` for the direct form or `scope` for the exchange form, then `cnf`.
+/// `content_digest` for the direct form or `scope`, `resource` for the exchange form, then `cnf`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SudoClaims {
   /// The GitHub account; must equal the enrollment's.
@@ -65,7 +69,8 @@ impl SudoClaims {
     let direct = ["htm", "htu", "content_digest"]
       .iter()
       .any(|name| object.contains(name));
-    let request = match (direct, object.contains("scope")) {
+    let exchange = object.contains("scope") || object.contains("resource");
+    let request = match (direct, exchange) {
       (true, false) => SudoRequest::Direct {
         htm: object.str("htm")?.to_owned(),
         htu: object.str("htu")?.to_owned(),
@@ -77,6 +82,7 @@ impl SudoClaims {
       },
       (false, true) => SudoRequest::Exchange {
         scope: object.str("scope")?.to_owned(),
+        resource: object.str("resource")?.to_owned(),
       },
       // Neither form, or both at once.
       (false, false) => return Err(ClaimsError::Missing),
@@ -101,7 +107,12 @@ impl SudoClaims {
         check_htm(htm)?;
         check_htu(htu)?;
       }
-      SudoRequest::Exchange { scope } => check_scope(scope)?,
+      SudoRequest::Exchange { scope, resource } => {
+        check_scope(scope)?;
+        if !is_https_origin(resource) {
+          return Err(ClaimsError::Invalid);
+        }
+      }
     }
     if matches!(self.cnf, Some(Confirmation::Jkt(_))) {
       return Err(ClaimsError::Invalid);
@@ -125,7 +136,7 @@ impl SudoClaims {
         .str("htm", htm)
         .str("htu", htu)
         .opt_str("content_digest", content_digest.map(|d| d.to_string()).as_deref()),
-      SudoRequest::Exchange { scope } => w.str("scope", scope),
+      SudoRequest::Exchange { scope, resource } => w.str("scope", scope).str("resource", resource),
     };
     if let Some(cnf) = &self.cnf {
       w = w.object("cnf", cnf.writer());
@@ -145,7 +156,7 @@ mod tests {
   use wasm_bindgen_test::wasm_bindgen_test as test;
 
   const DIRECT: &str = r#"{"sub":"github:171284","aud":"https://admin.elide.cloud","iat":1797019740,"exp":1797019800,"jti":"e78b7901d00e1d34529b4b6e74ce4f17","htm":"POST","htu":"https://admin.elide.cloud/v1/cache/purge","content_digest":"sha-512=:fcSxdCGgB90A9t9CxcF5+qzjV1+/NppAd+xVFgRE921Pu9IBZhBreN6FLjoG5UrCbbzW3V//b+c9zJyVkqHrsA==:"}"#;
-  const EXCHANGE: &str = r#"{"sub":"github:171284","aud":"https://auth.elide.cloud/token","iat":1797019740,"exp":1797019800,"jti":"8028b6b49edc2c194aa48a6aff48ca14","scope":"admin:cache.purge"}"#;
+  const EXCHANGE: &str = r#"{"sub":"github:171284","aud":"https://auth.elide.cloud/token","iat":1797019740,"exp":1797019800,"jti":"8028b6b49edc2c194aa48a6aff48ca14","scope":"admin:cache.purge","resource":"https://admin.elide.cloud"}"#;
 
   #[test]
   fn both_forms_round_trip() {
@@ -184,6 +195,24 @@ mod tests {
       (
         EXCHANGE.replace(r#","scope":"admin:cache.purge""#, ""),
         ClaimsError::Missing,
+      ),
+      // The exchange form needs `resource`, as a serialized HTTPS origin; the direct form, bound
+      // to one request by `htm` and `htu`, must not carry it.
+      (
+        EXCHANGE.replace(r#","resource":"https://admin.elide.cloud""#, ""),
+        ClaimsError::Missing,
+      ),
+      (
+        EXCHANGE.replace("https://admin.elide.cloud", "https://admin.elide.cloud/"),
+        ClaimsError::Invalid,
+      ),
+      (
+        EXCHANGE.replace("https://admin.elide.cloud", "http://admin.elide.cloud"),
+        ClaimsError::Invalid,
+      ),
+      (
+        DIRECT.replace(r#""exp""#, r#""resource":"https://admin.elide.cloud","exp""#),
+        ClaimsError::Invalid,
       ),
       (DIRECT.replace(r#""htm":"POST","#, ""), ClaimsError::Missing),
       (DIRECT.replace("purge", "purge?force=1"), ClaimsError::Invalid),

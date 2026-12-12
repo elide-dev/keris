@@ -287,18 +287,22 @@ fn sudo_token_matches_and_verifies() {
   .unwrap();
   check_composite(&v, "/tier4_sudo_token", &minted, &sk, TokenType::Sudo);
   decodes::<SudoClaims>(&minted);
-  // The device key cannot sign a sudo token.
-  let dk = composite(KeyRole::Device);
-  let unsigned = SudoTokenBuilder::exchange(
+  // The exchange form, for the scope and resource server the user approves, is the vector's.
+  let exchange = SudoTokenBuilder::exchange(
     sub(),
     "https://auth.elide.cloud/token",
     IAT,
-    jti(&v, "/tier4_sudo_token/payload/jti"),
+    jti(&v, "/token_exchange/exchange_sudo_token/payload/jti"),
     "admin:cache.purge",
+    "https://admin.elide.cloud",
   )
   .build(sk.alg(), sk.kid())
   .unwrap();
-  assert!(unsigned.sign_with(&dk).is_err());
+  let minted = exchange.clone().sign_with(&sk).unwrap();
+  check_composite(&v, "/token_exchange/exchange_sudo_token", &minted, &sk, TokenType::Sudo);
+  // The device key cannot sign a sudo token.
+  let dk = composite(KeyRole::Device);
+  assert!(exchange.sign_with(&dk).is_err());
 }
 
 #[test]

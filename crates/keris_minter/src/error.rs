@@ -58,6 +58,9 @@ pub enum MintError {
   /// enrollment statement, `MAX_TOKEN_BYTES` for every other.
   #[error("token exceeds the size limit")]
   TooLarge,
+  /// The token given for a token exchange request is not an exchange-form sudo token.
+  #[error("not an exchange-form sudo token")]
+  ExchangeToken,
   /// The signer failed.
   #[error(transparent)]
   Signer(#[from] SignerError),
