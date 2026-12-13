@@ -14,7 +14,10 @@ runs:
       uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       with:
         version: "2026.11.1"
-        install_args: ${{ inputs.tools }}
+        # On Windows, a job that installs Rust also gets NASM, which keris_verifier's `aws-lc`
+        # feature needs to assemble AWS-LC for x86-64 (mise.toml limits NASM to Windows).
+        install_args: >-
+          ${{ inputs.tools }}${{ runner.os == 'Windows' && contains(format(' {0} ', inputs.tools), ' rust ') && ' http:nasm' || '' }}
         cache: true
     - name: Restore Cargo build cache
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -31,3 +34,4 @@ runs:
         mise --version
         rustc --version
         cargo --version
+        if [ "$RUNNER_OS" = Windows ] && mise which nasm > /dev/null 2>&1; then mise exec -- nasm -v; fi

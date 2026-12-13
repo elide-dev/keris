@@ -1,7 +1,14 @@
 //! Compact JWS framing: three unpadded base64url segments joined by dots (RFC 7515).
 
-/// The largest token a server may parse, in bytes (specification section 3, Transport).
+/// The largest token a server may parse, in bytes, for every token type except the enrollment
+/// statement (specification section 3, Transport).
 pub const MAX_TOKEN_BYTES: usize = 12 * 1024;
+
+/// The largest enrollment statement a server may parse, in bytes (specification section 3,
+/// Transport). An enrollment statement travels in a request body, never in a header, and a
+/// renewal signed by the device key carries two composite public keys and a composite
+/// signature.
+pub const MAX_ENROLLMENT_BYTES: usize = 24 * 1024;
 
 /// Why a string is not a well-framed compact JWS.
 ///
@@ -10,7 +17,8 @@ pub const MAX_TOKEN_BYTES: usize = 12 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum FramingError {
-  /// The token is longer than [`MAX_TOKEN_BYTES`].
+  /// The token is longer than the limit: [`MAX_TOKEN_BYTES`], or [`MAX_ENROLLMENT_BYTES`] at the
+  /// enrollment endpoint.
   #[error("token exceeds the size limit")]
   TooLarge,
   /// The token does not have exactly three dot-separated segments.
@@ -33,17 +41,35 @@ pub struct Compact<'a> {
   header: &'a str,
   payload: &'a str,
   signature: &'a str,
+  len: usize,
 }
 
 impl<'a> Compact<'a> {
-  /// Splits a compact JWS, checking its size before anything else.
+  /// Splits a compact JWS, checking its size against [`MAX_TOKEN_BYTES`] before anything else.
   ///
   /// # Errors
   ///
   /// Returns a [`FramingError`] when the token is too large, does not have three non-empty
   /// segments, or holds a byte outside the unpadded base64url alphabet.
   pub fn split(token: &'a str) -> Result<Self, FramingError> {
-    if token.len() > MAX_TOKEN_BYTES {
+    Self::split_within(token, MAX_TOKEN_BYTES)
+  }
+
+  /// Splits a compact JWS received at the enrollment endpoint, checking its size against
+  /// [`MAX_ENROLLMENT_BYTES`] before anything else.
+  ///
+  /// Only an enrollment statement may use the larger limit: [`crate::decode_unverified`] rejects
+  /// any other token type over [`MAX_TOKEN_BYTES`], whichever way it was split.
+  ///
+  /// # Errors
+  ///
+  /// As [`Self::split`].
+  pub fn split_enrollment(token: &'a str) -> Result<Self, FramingError> {
+    Self::split_within(token, MAX_ENROLLMENT_BYTES)
+  }
+
+  fn split_within(token: &'a str, limit: usize) -> Result<Self, FramingError> {
+    if token.len() > limit {
       return Err(FramingError::TooLarge);
     }
     let (signing_input, signature) = token.rsplit_once('.').ok_or(FramingError::SegmentCount)?;
@@ -64,7 +90,14 @@ impl<'a> Compact<'a> {
       header,
       payload,
       signature,
+      len: token.len(),
     })
+  }
+
+  /// The length of the whole token, in bytes.
+  #[must_use]
+  pub const fn byte_len(&self) -> usize {
+    self.len
   }
 
   /// The bytes every signature covers: the encoded header, a dot, and the encoded payload.
@@ -110,6 +143,25 @@ mod tests {
     assert_eq!(compact.payload(), "cGF5bG9hZA");
     assert_eq!(compact.signature(), "c2ln");
     assert_eq!(compact.signing_input(), "aGVhZGVy.cGF5bG9hZA");
+    assert_eq!(compact.byte_len(), 24);
+  }
+
+  #[test]
+  fn enforces_the_limit_by_context() {
+    let at = |len: usize| format!("aa.bb.{}", "c".repeat(len - 6));
+    assert!(Compact::split(&at(MAX_TOKEN_BYTES)).is_ok());
+    assert_eq!(Compact::split(&at(MAX_TOKEN_BYTES + 1)), Err(FramingError::TooLarge));
+    assert!(Compact::split_enrollment(&at(MAX_TOKEN_BYTES + 1)).is_ok());
+    assert!(Compact::split_enrollment(&at(MAX_ENROLLMENT_BYTES)).is_ok());
+    assert_eq!(
+      Compact::split_enrollment(&at(MAX_ENROLLMENT_BYTES + 1)),
+      Err(FramingError::TooLarge)
+    );
+    // The size check comes first: an oversized token is TooLarge even when badly framed.
+    assert_eq!(
+      Compact::split_enrollment(&"!".repeat(MAX_ENROLLMENT_BYTES + 1)),
+      Err(FramingError::TooLarge)
+    );
   }
 
   #[test]

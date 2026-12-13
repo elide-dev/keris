@@ -13,12 +13,53 @@ keywords.workspace = true
 [lib]
 bench = false
 
+[features]
+default = []
+# The `ES384+ML-DSA-87` composite for device and sudo keys (section "Algorithms", Extended).
+es384 = ["dep:p384"]
+# SSH tokens and SSH-signed enrollment statements: SSHSIG with every key type of the table
+# "SSH key types and their alg values" (sections "SSH token" and "Enrollment rules").
+ssh = ["dep:ed25519-dalek", "dep:p384", "dep:p521", "dep:rsa", "dep:sha2"]
+# Opening the `epy` claim with HPKE-1 (section "Encrypted payload profile").
+epy = ["dep:hpke"]
+# ML-DSA-87 verification through AWS-LC (`aws-lc-rs`) instead of the pure-Rust `ml-dsa` crate.
+# AWS-LC is C and assembly: it is not built for WASM targets or under Miri, where this feature is
+# inert and verification stays on `ml-dsa`. See `MlDsaBackend`. Building it needs a C compiler and,
+# on Windows x86-64, NASM on PATH (mise.toml installs it there); there is no prebuilt fallback.
+aws-lc = ["dep:aws-lc-rs"]
+# Verifying the signed server key set against the root keys shipped in the binary (section
+# "Server key publication profile"): the `ES384` root signature needs P-384.
+key-set = ["es384"]
+# Access tokens and the HTTP message signature that must accompany them (section "Token exchange
+# profile"), with the issuer keys from a verified key set.
+access = ["key-set"]
+
 [dependencies]
 keris_core.workspace = true
+thiserror.workspace = true
+p256.workspace = true
+ml-dsa.workspace = true
+p384 = { workspace = true, optional = true }
+ed25519-dalek = { workspace = true, optional = true }
+p521 = { workspace = true, optional = true }
+rsa = { workspace = true, optional = true, features = ["pkcs1v15"] }
+sha2 = { workspace = true, optional = true, features = ["oid"] }
+hpke = { workspace = true, optional = true }
+
+[target.'cfg(not(any(target_family = "wasm", miri)))'.dependencies]
+aws-lc-rs = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
+proptest.workspace = true
+# Signs the P-384 half of an `ES384+ML-DSA-87` test token; the minter has no P-384 software key.
+p384 = { workspace = true }
+keris_minter = { path = "../keris_minter", features = ["software-keys"] }
 
 # Tests on wasm32-unknown-unknown run in a JS host through wasm-bindgen-test.
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
 wasm-bindgen-test.workspace = true
+getrandom.workspace = true
 
 [lints]
 workspace = true

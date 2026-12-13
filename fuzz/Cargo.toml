@@ -12,6 +12,7 @@ cargo-fuzz = true
 
 [dependencies]
 keris_core = { path = "../crates/keris_core" }
+keris_verifier = { path = "../crates/keris_verifier", features = ["access", "epy", "es384", "key-set", "ssh"] }
 libfuzzer-sys = "=0.4.13"
 
 # One target per entry point that accepts bytes from outside. Add a target with every new parser.
@@ -25,6 +26,97 @@ bench = false
 [[bin]]
 name = "typ"
 path = "fuzz_targets/typ.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "header"
+path = "fuzz_targets/header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "claims"
+path = "fuzz_targets/claims.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sshsig"
+path = "fuzz_targets/sshsig.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "epy"
+path = "fuzz_targets/epy.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "token"
+path = "fuzz_targets/token.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "epy_open"
+path = "fuzz_targets/epy_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "verify_composite"
+path = "fuzz_targets/verify_composite.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "verify_ssh"
+path = "fuzz_targets/verify_ssh.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_certificate"
+path = "fuzz_targets/client_certificate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "verify_dpop"
+path = "fuzz_targets/verify_dpop.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "key_set"
+path = "fuzz_targets/key_set.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "signature_fields"
+path = "fuzz_targets/signature_fields.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "verify_access"
+path = "fuzz_targets/verify_access.rs"
 test = false
 doc = false
 bench = false

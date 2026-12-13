@@ -6,7 +6,7 @@ Developer authentication for Elide Cloud: tokens signed with a developer's SSH k
 
 - [`spec/index.bs`](spec/index.bs): the Elide Cloud token specification, version 1, as a [Bikeshed](https://speced.github.io/bikeshed/) document. It is published at <https://elide-dev.github.io/keris/>.
 - [`spec/diagrams/`](spec/diagrams): the Mermaid sources of the diagrams the specification embeds.
-- [`vectors/elide-cloud-token-vectors.json`](vectors/elide-cloud-token-vectors.json): test vectors for the Core and Extended levels.
+- [`vectors/elide-cloud-token-vectors.json`](vectors/elide-cloud-token-vectors.json): test vectors for the Core, Extended and Full levels.
 - [`vectors/gen_vectors.py`](vectors/gen_vectors.py): the script that generates and self-verifies the vectors.
 - [`crates/`](crates): the Rust implementation.
 - [`fuzz/`](fuzz): libFuzzer targets and their seed inputs.
@@ -15,15 +15,15 @@ Developer authentication for Elide Cloud: tokens signed with a developer's SSH k
 
 | Crate | What it is |
 | --- | --- |
-| `keris_core` | Token types, JWS framing and limits shared by both sides. Rust library only; no I/O, no signing, no verification. |
-| `keris_verifier` | The server side. Depends on `keris_core` only and contains no signing code. |
-| `keris_minter` | The client side. Depends on `keris_core` only. |
+| `keris_core` | Everything both sides must agree on byte for byte: JWS framing and limits, the `alg` allowlist, typed headers and claims for every token, JWKs, thumbprints and key IDs, the SSHSIG wire format, composite signature layout, DPoP and mTLS binding values, `Content-Digest`, the `epy` layout, the device secret type with its enrollment-response parser, the signed server key set with its DNS CERT form, and the Structured Fields subset and signature base of RFC 9421 HTTP message signatures. Rust library only; no I/O, no signing, no verification, no encryption. |
+| `keris_verifier` | The server side. Depends on `keris_core` only and contains no signing code. Verifies device tokens, direct-form sudo tokens and enrollment statements in both forms, with the mTLS certificate binding, and, with the `ssh` feature, SSH tokens for every allowed SSH key type, DPoP-bound SSH tokens with their proofs included; ML-DSA-87 runs through the pure-Rust `ml-dsa` crate or, with the `aws-lc` feature on targets other than WASM, through AWS-LC. The `es384` feature adds the `ES384+ML-DSA-87` composite, the `epy` feature opens the `epy` claim of a verified device token, the `key-set` feature verifies the signed server key set against the root keys the caller ships, and the `access` feature verifies access tokens and the HTTP message signature on the request each one authorizes. |
+| `keris_minter` | The client side: builders for every client-minted token, with two-step signing for hardware keys and SSH agents. Depends on `keris_core` only. It also signs the request an access token is used on (RFC 9421), with the same two steps. The `epy` feature seals private claims into a device token with HPKE-1. The `software-keys` feature adds software keys for tests; never enable it in a release build. |
 | `keris_issuer` | Server-side issuance: accepting enrollments and exchanging sudo tokens for access tokens. Builds on `keris_verifier`. |
 | `keris_cli` | The `keris` binary: `keris verify`, `keris mint` and `keris issue`. Native only. |
 
 Every library crate builds for `wasm32-unknown-unknown`, the target of browsers and Cloudflare Workers, and CI keeps it so.
 
-The crates are a skeleton: framing and token types exist, signing and verification do not yet.
+`keris_core` is complete for the Core, Extended and Full token formats, and every committed vector decodes through it and re-encodes byte for byte. `keris_minter` mints every client-side token (SSH token, enrollment statement, device token, sudo token, DPoP proof); with its test keys it reproduces the Ed25519-signed vectors byte for byte, and it seals `epy` byte for byte as the independent HPKE implementation in `vectors/gen_vectors.py` does. `keris_verifier` verifies SSH tokens of all seven key types, enrollment statements with their possession proof, device tokens and direct-form sudo tokens against every committed vector, with both ML-DSA backends, checks the DPoP and mTLS bindings, opens `epy`, verifies the signed server key set against its root keys, and verifies access tokens with the RFC 9421 request signature that accompanies them; `keris_minter` signs that request. The issuer and the CLI do not exist yet.
 
 ## Development
 
@@ -46,7 +46,8 @@ mise run bench        # Criterion benchmarks
 - Every function that accepts bytes from outside gets a fuzz target in `fuzz/fuzz_targets` and seeds in `fuzz/seeds`.
 - The WASM tests run in Node through `wasm-bindgen-test`, and in workerd, the Cloudflare Workers runtime, through `tools/workerd-test-runner.mjs`. They include WebCrypto tests, one of which signs and verifies with ML-DSA-87; on Workers that needs the `webcrypto_modern_algorithms` compatibility flag. In a test module, `use wasm_bindgen_test::wasm_bindgen_test as test;` under the JS-host `cfg` makes every `#[test]` run there too.
 - Miri cannot run a WASM test harness, so it runs on a 32-bit target for WASM's pointer width.
-- Miri covers the pure-Rust crates. It cannot run C or assembly, so cryptographic backends are tested natively.
+- Miri covers our own byte handling: the parsers, framing, claims, JSON, DER and SSHSIG wire code. It cannot run C or assembly, and interpreting third-party cryptography takes minutes per operation, so tests that sign, verify, seal or open (HPKE, ML-DSA, ECDSA, Ed25519, RSA) are skipped there; cryptographic backends are tested natively and on WASM.
+- `--all-features` builds include keris_verifier's `aws-lc` feature, which compiles AWS-LC from C: it needs a C compiler and, on Windows x86-64, [NASM](https://www.nasm.us) on `PATH`. `mise install` provides NASM on Windows.
 
 ## Specification
 
@@ -69,8 +70,8 @@ pip install 'cryptography>=50'
 cd vectors && python3 gen_vectors.py
 ```
 
-Keys, claims and Ed25519 signatures are deterministic. ECDSA and ML-DSA signatures are randomized, so a rerun produces different signature bytes that still verify. The mTLS test certificate is ECDSA-signed, so its bytes and `x5t#S256` thumbprint change too. The committed file is the one the specification quotes.
+Keys, claims, Ed25519 signatures and the `epy` ciphertext are deterministic. ECDSA and ML-DSA signatures are randomized, and the mTLS test certificate is ECDSA-signed, so a full rerun changes those bytes. The script therefore keeps every vector already in the committed file byte for byte and adds only missing ones; set `KERIS_REGENERATE=1` to rebuild them all, or `KERIS_REGENERATE=epy` (a comma-separated list of top-level names) to rebuild only those. The committed file is the one the specification quotes.
 
 The keys in the vectors are derived from fixed public seeds. They are test keys only and must never be trusted by a server.
 
-The vectors were generated from the specification's rules, not by a reference implementation. There is no vector yet for the Full level (`epy`, token exchange).
+The vectors were generated from the specification's rules, not by a reference implementation. The `epy` vector is sealed by an HPKE-1 implementation written in the script from RFC 9180 with only `cryptography`'s ECDH, HMAC and AES-GCM, which first checks itself against the HPKE-1 example of draft-ietf-jose-hpke-encrypt-22. The token exchange vectors (the signed server key set, the access token and the signed request) are made the same way: the script builds the RFC 9421 signature base itself rather than through an HTTP message signature library.

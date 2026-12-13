@@ -21,6 +21,10 @@ node = "26.15.0"
 # previews. Bikeshed is a CPython program, so uv provides Python and runs it from spec/uv.lock.
 "github:elide-dev/elide" = "1.7.0-rc.1"
 uv = "0.13.14"
+# Windows x86-64 only: aws-lc-sys assembles AWS-LC's x86-64 code with NASM, for keris_verifier's
+# `aws-lc` feature. No registry carries NASM, so it comes from nasm.us, and mise.lock holds the
+# archive's SHA-256. NASM publishes no checksums; the locked one was computed from the download.
+"http:nasm" = { version = "3.02", os = ["windows"], url = "https://www.nasm.us/pub/nasm/releasebuilds/{{ version }}/win64/nasm-{{ version }}-win64.zip", bin_path = "nasm-{{ version }}" }
 
 [env]
 # The one nightly pin. Miri and libFuzzer need unstable compiler features.
@@ -97,39 +101,55 @@ run = [
 description = "Build and lint the library crates for browsers and Cloudflare Workers"
 run = [
   "cargo build --workspace --exclude keris_cli --target wasm32-unknown-unknown --locked",
-  "cargo clippy --workspace --exclude keris_cli --target wasm32-unknown-unknown --locked -- -D warnings",
+  "cargo clippy --workspace --exclude keris_cli --target wasm32-unknown-unknown --all-features --locked -- -D warnings",
 ]
 
 [tasks."wasm:test:node"]
 description = "Run the library crates' tests as wasm32-unknown-unknown, in Node through wasm-bindgen-test"
 env = { CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER = "wasm-bindgen-test-runner" }
-run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-unknown-unknown --locked"
+run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-unknown-unknown --all-features --locked"
 
 [tasks."wasm:test:workerd"]
 description = "Run the same tests in workerd, the Cloudflare Workers runtime"
 env = { CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER = "node {{config_root}}/tools/workerd-test-runner.mjs" }
-run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-unknown-unknown --locked"
+run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-unknown-unknown --all-features --locked"
 
 [tasks."wasm:test:wasi"]
 description = "Run the same tests as wasm32-wasip1, under wasmtime, with no JS host at all"
 env = { CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime run" }
-run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-wasip1 --locked"
+run = "cargo test --workspace --exclude keris_cli --lib --tests --target wasm32-wasip1 --all-features --locked"
 
 [tasks."wasm:test"]
 description = "Run the WASM tests in every runtime"
 # One after another: the Node and workerd runs share a build directory.
 run = [{ task = "wasm:test:node" }, { task = "wasm:test:workerd" }, { task = "wasm:test:wasi" }]
 
-[tasks.miri]
-description = "Run the library crates' tests under Miri, on the host and on a 32-bit target"
-env = { MIRIFLAGS = "-Zmiri-strict-provenance", PROPTEST_CASES = "8" }
+[tasks."miri:host"]
+description = "Run the library crates' tests under Miri on the host target"
+# Miri does not pass the host environment to the program it runs, so `PROPTEST_CASES` would not
+# reach the tests: the property tests set their case count under `cfg(miri)` instead.
+# CI splits each target across runners with MIRI_PARTITION (a nextest partition such as
+# `hash:1/2`); locally the whole set runs.
+env = { MIRIFLAGS = "-Zmiri-strict-provenance" }
 run = [
   "rustup toolchain install $KERIS_NIGHTLY --profile minimal --component miri,rust-src",
-  "cargo +$KERIS_NIGHTLY miri nextest run --workspace --exclude keris_cli --all-features --locked",
-  # Miri cannot run a WASM test harness. A 32-bit target has WASM's pointer width, which is
-  # where its arithmetic and layout differ from a 64-bit host.
-  "cargo +$KERIS_NIGHTLY miri nextest run --workspace --exclude keris_cli --all-features --locked --target i686-unknown-linux-gnu",
+  "cargo +$KERIS_NIGHTLY miri nextest run --workspace --exclude keris_cli --all-features --locked --partition ${MIRI_PARTITION:-hash:1/1}",
 ]
+
+[tasks."miri:32"]
+description = "Run the library crates' tests under Miri on a 32-bit target"
+env = { MIRIFLAGS = "-Zmiri-strict-provenance" }
+# Miri cannot run a WASM test harness. A 32-bit target has WASM's pointer width, which is where
+# its arithmetic and layout differ from a 64-bit host.
+run = [
+  "rustup toolchain install $KERIS_NIGHTLY --profile minimal --component miri,rust-src",
+  "cargo +$KERIS_NIGHTLY miri nextest run --workspace --exclude keris_cli --all-features --locked --target i686-unknown-linux-gnu --partition ${MIRI_PARTITION:-hash:1/1}",
+]
+
+[tasks.miri]
+description = "Run the library crates' tests under Miri, on the host and on a 32-bit target"
+# One after another: each run already uses every core.
+run = [{ task = "miri:host" }, { task = "miri:32" }]
 
 [tasks.fuzz]
 description = "Run every fuzz target for FUZZ_SECONDS each (default 30)"
