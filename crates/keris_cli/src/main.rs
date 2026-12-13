@@ -456,7 +456,7 @@ pub(crate) struct IssueKeySet {
   #[usage(long, var)]
   root: Vec<PathBuf>,
   /// A root signature, base64url, in the order of --root
-  #[usage(long, var)]
+  #[usage(long, var, allow_hyphen_values)]
   signature: Vec<String>,
   /// The key set's iat, in seconds since the epoch
   #[usage(long)]

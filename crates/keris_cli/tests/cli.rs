@@ -41,3 +41,12 @@ fn issue_and_mint_require_a_subcommand() {
     keris().arg(cmd).assert().code(2);
   }
 }
+
+#[test]
+fn key_set_accepts_hyphen_prefixed_signature_values() {
+  // Both are base64url values. The incomplete key set reaches validation (exit 1).
+  keris()
+    .args(["issue", "key-set", "--signature", "-AAA", "--signature", "--AA"])
+    .assert()
+    .code(1);
+}
