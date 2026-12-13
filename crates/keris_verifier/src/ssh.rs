@@ -30,10 +30,11 @@ impl SshAccount<'_> {
   /// `sub` must be this account, and `preferred_username` its login. GitHub logins are
   /// case-insensitive, so the login is compared without regard to ASCII case.
   pub(crate) fn check_identity(&self, sub: Subject, preferred_username: &str) -> Result<(), VerifyError> {
-    if sub != self.sub || !preferred_username.eq_ignore_ascii_case(self.login) {
-      return Err(VerifyError::Subject);
+    crate::GitHubAccount {
+      sub: self.sub,
+      login: self.login,
     }
-    Ok(())
+    .check_identity(sub, preferred_username)
   }
 
   /// The SSHSIG must be by the account key `kid` names, and verify over `message` (step 4).

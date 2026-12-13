@@ -816,9 +816,16 @@ dependencies = [
 name = "keris_issuer"
 version = "0.1.0"
 dependencies = [
+ "base64ct",
  "keris_core",
+ "keris_minter",
  "keris_verifier",
+ "ml-dsa",
+ "p384",
+ "serde_json",
+ "thiserror",
  "wasm-bindgen-test",
+ "zeroize",
 ]
 
 [[package]]
@@ -901,6 +908,7 @@ dependencies = [
  "pkcs8",
  "shake",
  "signature",
+ "zeroize",
 ]
 
 [[package]]
@@ -912,6 +920,7 @@ dependencies = [
  "ctutils",
  "hybrid-array",
  "num-traits",
+ "zeroize",
 ]
 
 [[package]]
@@ -1370,6 +1379,9 @@ name = "sponge-cursor"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
+dependencies = [
+ "zeroize",
+]
 
 [[package]]
 name = "subtle"

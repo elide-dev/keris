@@ -13,6 +13,7 @@ use keris_core::{
 use keris_minter::{
   CompositeSigner, DeviceTokenBuilder, DpopJti, DpopProofBuilder, EnrollmentBuilder, Es256Signer, Jti,
   MAX_ENROLLMENT_BYTES, MAX_TOKEN_BYTES, MintError, SignerError, SshSigner, SshTokenBuilder, SudoTokenBuilder,
+  exchange_request_body,
 };
 // In a JS host, `#[test]` is wasm-bindgen-test's attribute, so the same tests run there.
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -96,6 +97,12 @@ mod support {
 
   pub(super) fn device() -> DeviceTokenBuilder {
     DeviceTokenBuilder::new(sub(), "https://cache.elide.cloud", IAT, jti())
+  }
+
+  pub(super) const ADMIN: &str = "https://admin.elide.cloud";
+
+  pub(super) fn exchange(scope: &str, resource: &str) -> SudoTokenBuilder {
+    SudoTokenBuilder::exchange(sub(), "https://auth.elide.cloud/token", IAT, jti(), scope, resource)
   }
 
   pub(super) fn sudo() -> SudoTokenBuilder {
@@ -226,12 +233,18 @@ fn ssh_finish_checks_key_namespace_and_signature_algorithm() {
 #[test]
 fn enrollment_statements() {
   let key = ssh_key(1);
-  let unsigned = enrollment().build_ssh(&key).unwrap();
-  assert_eq!(unsigned.namespace(), Namespace::Enroll);
-  let token = unsigned.finish(&key, ssh_signature()).unwrap();
-  let decoded = decode_unverified::<EnrollmentClaims>(&Compact::split(&token).unwrap()).unwrap();
-  assert_eq!(decoded.claims().exp, IAT + 300);
-  assert_eq!(decoded.sshsig().unwrap().namespace(), Namespace::Enroll);
+  // Under Miri, encoding a statement's two ML-DSA-87 keys and decoding it again each cost about 30 s
+  // on CI. There the renewal below is built and finished but not decoded, the SSH-signed statement
+  // is not built (it encodes the same claims), and `claims::enrollment::tests::round_trips` covers
+  // the decoding.
+  if !cfg!(miri) {
+    let unsigned = enrollment().build_ssh(&key).unwrap();
+    assert_eq!(unsigned.namespace(), Namespace::Enroll);
+    let token = unsigned.finish(&key, ssh_signature()).unwrap();
+    let decoded = decode_unverified::<EnrollmentClaims>(&Compact::split(&token).unwrap()).unwrap();
+    assert_eq!(decoded.claims().exp, IAT + 300);
+    assert_eq!(decoded.sshsig().unwrap().namespace(), Namespace::Enroll);
+  }
   assert!(matches!(
     enrollment().lifetime(301).build_ssh(&key),
     Err(MintError::Lifetime(_))
@@ -246,8 +259,10 @@ fn enrollment_statements() {
   assert!(token.len() > MAX_TOKEN_BYTES && token.len() <= MAX_ENROLLMENT_BYTES);
   assert!(Compact::split(&token).is_err());
   let compact = Compact::split_enrollment(&token).unwrap();
-  let decoded = decode_unverified::<EnrollmentClaims>(&compact).unwrap();
-  assert_eq!(decoded.header().kid(), &Kid::Composite(dk()));
+  if !cfg!(miri) {
+    let decoded = decode_unverified::<EnrollmentClaims>(&compact).unwrap();
+    assert_eq!(decoded.header().kid(), &Kid::Composite(dk()));
+  }
   assert!(matches!(
     enrollment().build_renewal(Algorithm::Es256MlDsa87, sk()),
     Err(MintError::KeyRole)
@@ -309,9 +324,13 @@ fn device_tokens() {
     unsigned.finish_concatenated(&[0; 4690]),
     Err(MintError::Signature)
   ));
-  // ES384 composites take 96-byte ECDSA parts.
-  let es384 = device().build(Algorithm::Es384MlDsa87, dk()).unwrap();
-  assert!(es384.finish(&[1; 96], &[2; 4627]).is_ok());
+  // ES384 composites take 96-byte ECDSA parts. Natively only, as is the fully loaded token below:
+  // each finished token encodes a 4,627-byte signature, about 15 s under Miri on CI, and
+  // `claims::device` unit tests cover the optional claims there.
+  if !cfg!(miri) {
+    let es384 = device().build(Algorithm::Es384MlDsa87, dk()).unwrap();
+    assert!(es384.finish(&[1; 96], &[2; 4627]).is_ok());
+  }
 
   assert!(device().lifetime(600).build(Algorithm::Es256MlDsa87, dk()).is_ok());
   assert!(matches!(
@@ -327,6 +346,9 @@ fn device_tokens() {
     Err(MintError::Header(HeaderError::Algorithm))
   ));
   assert!(matches!(device().epy("a.b.c"), Err(MintError::Epy)));
+  if cfg!(miri) {
+    return;
+  }
 
   let full = device()
     .preferred_username("sgammon")
@@ -348,12 +370,18 @@ fn device_tokens() {
 
 #[test]
 fn an_oversized_token_is_refused() {
-  let epy = format!("eyJ9.AA..{}.", "A".repeat(8000));
-  let unsigned = device().epy(epy).unwrap().build(Algorithm::Es256MlDsa87, dk()).unwrap();
-  assert!(matches!(
-    unsigned.finish(&[1; 64], &[2; 4627]),
-    Err(MintError::TooLarge)
-  ));
+  // With the 6,255-character composite signature, an `epy` of 4,300 characters puts the token about
+  // 50 bytes over 12 KB, and one of 4,200 keeps it about 85 bytes under.
+  for (len, over) in [(4300, true), (4200, false)] {
+    let epy = format!("eyJ9.AA..{}.", "A".repeat(len));
+    let unsigned = device().epy(epy).unwrap().build(Algorithm::Es256MlDsa87, dk()).unwrap();
+    let finished = unsigned.finish(&[1; 64], &[2; 4627]);
+    assert_eq!(matches!(finished, Err(MintError::TooLarge)), over, "{len}");
+    // Under Miri, only the refusal: the token that fits costs about 40 s there on CI.
+    if cfg!(miri) {
+      return;
+    }
+  }
   // An enrollment statement past even the enrollment limit.
   let device = DeviceInfo::new("sam-mbp", Platform::MacOs).unwrap();
   let keys = EnrollmentKeys {
@@ -393,14 +421,39 @@ fn sudo_tokens() {
   };
   assert_eq!(content_digest, Some(ContentDigest::of(body)));
 
-  let exchange = SudoTokenBuilder::exchange(sub(), "https://auth.elide.cloud/token", IAT, jti(), "admin:cache.purge");
-  let unsigned = exchange.clone().build(Algorithm::Es256MlDsa87, sk()).unwrap();
+  let exchange_form = exchange("admin:cache.purge", ADMIN);
+  let unsigned = exchange_form.clone().build(Algorithm::Es256MlDsa87, sk()).unwrap();
   assert_eq!(unsigned.ml_dsa_context(), b"vnd.elide.cloud#sudo+jwt");
-  assert!(payload(&unsigned.finish(&[1; 64], &[2; 4627]).unwrap()).ends_with(r#""scope":"admin:cache.purge"}"#));
+  assert!(
+    payload(&unsigned.finish(&[1; 64], &[2; 4627]).unwrap())
+      .ends_with(r#""scope":"admin:cache.purge","resource":"https://admin.elide.cloud"}"#)
+  );
   assert!(matches!(
-    exchange.body(b"x").build(Algorithm::Es256MlDsa87, sk()),
+    exchange_form.body(b"x").build(Algorithm::Es256MlDsa87, sk()),
     Err(MintError::Claims(ClaimsError::Invalid))
   ));
+  // A scope listed twice is refused, so no sudo token asks for one.
+  let twice = exchange("admin:cache.purge admin:cache.purge", ADMIN);
+  assert!(matches!(
+    twice.build(Algorithm::Es256MlDsa87, sk()),
+    Err(MintError::Claims(ClaimsError::Invalid))
+  ));
+  // `resource` must be a serialized HTTPS origin: the issuer compares it byte for byte.
+  for resource in [
+    "",
+    "https://admin.elide.cloud/",
+    "https://Admin.elide.cloud",
+    "https://admin.elide.cloud:443",
+    "http://admin.elide.cloud",
+  ] {
+    assert!(
+      matches!(
+        exchange("admin:cache.purge", resource).build(Algorithm::Es256MlDsa87, sk()),
+        Err(MintError::Claims(ClaimsError::Invalid))
+      ),
+      "{resource}"
+    );
+  }
 
   assert!(matches!(
     sudo().build(Algorithm::Es256MlDsa87, dk()),
@@ -421,11 +474,47 @@ fn sudo_tokens() {
       "{htu}"
     );
   }
-  let bad_scope = SudoTokenBuilder::exchange(sub(), "https://auth.elide.cloud/token", IAT, jti(), "a  b");
+  let bad_scope = exchange("a  b", ADMIN);
   assert!(matches!(
     bad_scope.build(Algorithm::Es256MlDsa87, sk()),
     Err(MintError::Claims(_))
   ));
+}
+
+#[test]
+fn exchange_request_bodies() {
+  // `scope` and `resource` come from the token, so the request cannot ask for anything else.
+  let finish = |builder: SudoTokenBuilder| {
+    builder
+      .build(Algorithm::Es256MlDsa87, sk())
+      .unwrap()
+      .finish(&[1; 64], &[2; 4627])
+      .unwrap()
+  };
+  let token = finish(exchange("admin:cache.purge", ADMIN));
+  assert_eq!(
+    exchange_request_body(&token).unwrap(),
+    format!(
+      "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&subject_token={token}\
+       &subject_token_type=urn%3Aietf%3Aparams%3Aoauth%3Atoken-type%3Ajwt&scope=admin%3Acache.purge\
+       &resource=https%3A%2F%2Fadmin.elide.cloud"
+    )
+  );
+  // Under Miri, each finished token costs about 15 s on CI: one is enough there.
+  if cfg!(miri) {
+    return;
+  }
+  let two = exchange_request_body(&finish(exchange("a b", "https://localhost:8443"))).unwrap();
+  assert!(two.contains("&scope=a%20b&"));
+  assert!(two.ends_with("&resource=https%3A%2F%2Flocalhost%3A8443"));
+  // Only a sudo token in the exchange form.
+  let direct = finish(sudo());
+  for token in [direct.as_str(), "a.b.c", ""] {
+    assert!(
+      matches!(exchange_request_body(token), Err(MintError::ExchangeToken)),
+      "{token}"
+    );
+  }
 }
 
 #[test]

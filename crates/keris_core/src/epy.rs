@@ -25,6 +25,9 @@ pub const PLAINTEXT_PADDING_BLOCK: usize = 64;
 pub const RESERVED_PLAINTEXT_CLAIMS: [&str; 5] = ["sub", "aud", "iat", "exp", "jti"];
 /// The longest `psk_id` header value accepted, in base64url characters.
 pub const MAX_PSK_ID_LEN: usize = 128;
+/// The fewest bytes a `psk_id` may encode: the server draws at least this many from its CSPRNG
+/// (section "Device secret").
+pub const MIN_PSK_ID_BYTES: usize = 16;
 /// The HPKE `info` for `epy`: the empty octet sequence, the default of
 /// draft-ietf-jose-hpke-encrypt-22 section 5 for integrated encryption.
 pub const HPKE_INFO: &[u8] = b"";
@@ -261,8 +264,9 @@ impl EpyHeader {
   ///
   /// # Errors
   ///
-  /// Returns [`EpyError::Header`] when a value would not parse back: a `psk_id` that is empty,
-  /// longer than [`MAX_PSK_ID_LEN`] or not canonical unpadded base64url, an empty `jti`, or a
+  /// Returns [`EpyError::Header`] when a value would not parse back: a `psk_id` that encodes
+  /// fewer than [`MIN_PSK_ID_BYTES`] bytes, is longer than [`MAX_PSK_ID_LEN`] or is not
+  /// canonical unpadded base64url, an empty `jti`, or a
   /// `cnf_kid` that is not a device key.
   pub fn to_json(&self) -> Result<String, EpyError> {
     self.validate()?;
@@ -285,10 +289,11 @@ impl EpyHeader {
   }
 }
 
-/// Whether a `psk_id` value is non-empty canonical unpadded base64url of at most
-/// [`MAX_PSK_ID_LEN`] characters (section "Protected header").
+/// Whether a `psk_id` value is canonical unpadded base64url of at most [`MAX_PSK_ID_LEN`]
+/// characters encoding at least [`MIN_PSK_ID_BYTES`] bytes (sections "Protected header" and
+/// "Device secret").
 pub(crate) fn psk_id_is_valid(psk_id: &str) -> bool {
-  psk_id.len() <= MAX_PSK_ID_LEN && base64url::decode(psk_id).is_ok_and(|bytes| !bytes.is_empty())
+  psk_id.len() <= MAX_PSK_ID_LEN && base64url::decode(psk_id).is_ok_and(|bytes| bytes.len() >= MIN_PSK_ID_BYTES)
 }
 
 /// Checks a plaintext the way a receiver must, and returns its JSON text without the trailing
@@ -343,13 +348,16 @@ mod tests {
   #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
   use wasm_bindgen_test::wasm_bindgen_test as test;
 
-  const HEADER: &str = r#"{"typ":"vnd.elide.cloud#epy+jwt","alg":"HPKE-1","kid":"srv-enc-2026-12","psk_id":"ZGV2LXBzay0wMQ","sub":"github:171284","jti":"a8a8a9cc2cfc627e4e8f7ec94670e971","cnf":{"kid":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg"}}"#;
+  const HEADER: &str = r#"{"typ":"vnd.elide.cloud#epy+jwt","alg":"HPKE-1","kid":"srv-enc-2026-12","psk_id":"n9n6igTrfFuGn2lDUiHL0Q","sub":"github:171284","jti":"a8a8a9cc2cfc627e4e8f7ec94670e971","cnf":{"kid":"dk:AqBjUfWmfd48XV7FcW5hTFhf2pW9Uf7U9Nf42qOW5Wg"}}"#;
 
   #[test]
   fn header_round_trips() {
     let header = EpyHeader::from_json(HEADER.as_bytes()).unwrap();
     assert_eq!(header.to_json().unwrap(), HEADER);
-    assert_eq!(header.psk_id_bytes().unwrap(), b"dev-psk-01");
+    assert_eq!(
+      header.psk_id_bytes().unwrap(),
+      [159, 217, 250, 138, 4, 235, 124, 91, 134, 159, 105, 67, 82, 33, 203, 209]
+    );
     let value = EncryptedPayload::compose(&header, &[1; 97], &[4, 5, 6, 7]);
     let parsed = EncryptedPayload::parse(&value).unwrap();
     assert_eq!(parsed.aad(), header.aad().unwrap().as_bytes());
@@ -385,21 +393,31 @@ mod tests {
         r#""alg":"HPKE-1","ek":"AA""#,
         HeaderError::Parameter,
       ),
-      (r#","psk_id":"ZGV2LXBzay0wMQ""#, "", HeaderError::Missing),
-      (r#""psk_id":"ZGV2LXBzay0wMQ""#, r#""psk_id":"""#, HeaderError::Missing),
+      (r#","psk_id":"n9n6igTrfFuGn2lDUiHL0Q""#, "", HeaderError::Missing),
       (
-        r#""psk_id":"ZGV2LXBzay0wMQ""#,
-        r#""psk_id":"ZGV2LXBzay0wMR""#,
+        r#""psk_id":"n9n6igTrfFuGn2lDUiHL0Q""#,
+        r#""psk_id":"""#,
         HeaderError::Missing,
       ),
       (
-        r#""psk_id":"ZGV2LXBzay0wMQ""#,
+        r#""psk_id":"n9n6igTrfFuGn2lDUiHL0Q""#,
+        r#""psk_id":"n9n6igTrfFuGn2lDUiHL0R""#,
+        HeaderError::Missing,
+      ),
+      (
+        r#""psk_id":"n9n6igTrfFuGn2lDUiHL0Q""#,
         r#""psk_id":"dev psk""#,
         HeaderError::Missing,
       ),
+      // 15 bytes: one short of the minimum.
       (
-        r#""psk_id":"ZGV2LXBzay0wMQ""#,
-        r#""psk_id":"ZGV2LXBzay0wMQ==""#,
+        r#""psk_id":"n9n6igTrfFuGn2lDUiHL0Q""#,
+        r#""psk_id":"n9n6igTrfFuGn2lDUiHL""#,
+        HeaderError::Missing,
+      ),
+      (
+        r#""psk_id":"n9n6igTrfFuGn2lDUiHL0Q""#,
+        r#""psk_id":"n9n6igTrfFuGn2lDUiHL0Q==""#,
         HeaderError::Missing,
       ),
       ("#epy+jwt", "+jwt", HeaderError::Type),

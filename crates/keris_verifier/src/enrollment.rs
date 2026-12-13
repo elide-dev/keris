@@ -6,7 +6,7 @@
 use keris_core::claims::{DeviceClaims, ENROLLMENT_MAX_LIFETIME, EnrollmentClaims, Subject};
 use keris_core::{Compact, CompositeKeyId, KeyRole, Kid, SshFingerprint, Unverified};
 
-use crate::context::{Context, PinnedKey};
+use crate::context::{Context, GitHubAccount, PinnedKey};
 use crate::state::Unconsumed;
 use crate::token::{DeviceToken, decode};
 use crate::{VerifyError, composite};
@@ -93,19 +93,22 @@ impl<'a> EnrollmentStatement<'a> {
   }
 
   /// Verifies a renewal signed by the current device key, against its pin: the pin, both
-  /// signature parts with the enrollment `typ` as ML-DSA context, and `sub`, then the shared
-  /// claim checks.
+  /// signature parts with the enrollment `typ` as ML-DSA context, `sub` against the pin, `sub`
+  /// and `preferred_username` against `account`, then the shared claim checks. Every check runs
+  /// before the `jti` is handed out to record, so a refused renewal records nothing.
   ///
-  /// Confirming `preferred_username` against GitHub stays the caller's, as for a first
-  /// enrollment.
+  /// Whether `account` really is the GitHub account, with that login, is the caller's to
+  /// establish from GitHub, as for a first enrollment.
   ///
   /// # Errors
   ///
   /// Returns the [`VerifyError`] of the first check that fails: [`VerifyError::UnknownKey`]
-  /// for a statement signed by an SSH key.
+  /// for a statement signed by an SSH key, and [`VerifyError::Subject`] for another account or
+  /// a login that is not the account's (compared without regard to ASCII case).
   pub fn verify_renewal(
     self,
     pin: &PinnedKey<'_>,
+    account: &GitHubAccount<'_>,
     context: &Context<'_>,
   ) -> Result<Unconsumed<EnrollmentClaims>, VerifyError> {
     let EnrollmentSigner::Device(kid) = self.signer else {
@@ -120,9 +123,11 @@ impl<'a> EnrollmentStatement<'a> {
       keris_core::TokenType::Enrollment.ml_dsa_context(),
       context.ml_dsa(),
     )?;
-    if self.token.claims().sub != pin.sub {
+    let claims = self.token.claims();
+    if claims.sub != pin.sub {
       return Err(VerifyError::Subject);
     }
+    account.check_identity(claims.sub, &claims.preferred_username)?;
     self.finish(context)
   }
 

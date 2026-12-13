@@ -231,6 +231,20 @@ impl ObjectWriter {
     self
   }
 
+  /// An array of strings.
+  pub(crate) fn strs<'a>(mut self, name: &str, values: impl IntoIterator<Item = &'a str>) -> Self {
+    self.key(name);
+    self.buf.push('[');
+    for (index, value) in values.into_iter().enumerate() {
+      if index > 0 {
+        self.buf.push(',');
+      }
+      write_string(&mut self.buf, value);
+    }
+    self.buf.push(']');
+    self
+  }
+
   /// An array of objects.
   pub(crate) fn objects(mut self, name: &str, values: impl IntoIterator<Item = Self>) -> Self {
     self.key(name);
@@ -345,12 +359,14 @@ mod tests {
       .opt_str("skip", None)
       .object("o", inner)
       .objects("l", [ObjectWriter::new(), ObjectWriter::new().uint("i", 1)])
+      .strs("s", ["a", "\""])
+      .strs("e", [])
       .finish();
     assert_eq!(
       text,
       r#"{"z":"a\"b\\c\n\u0001"#.to_owned()
         + "\u{7f}é/"
-        + r#"","n":18446744073709551615,"o":{"k":"v"},"l":[{},{"i":1}]}"#
+        + r#"","n":18446744073709551615,"o":{"k":"v"},"l":[{},{"i":1}],"s":["a","\""],"e":[]}"#
     );
     // What is written parses back to the same values.
     let object = parse_object(text.as_bytes()).unwrap();

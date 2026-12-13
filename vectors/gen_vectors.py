@@ -368,10 +368,11 @@ out['server_key_set'] = {'note':'Root keys and issuer keys from fixed public see
 # issuer key above, and the privileged request with its HTTP message signature (RFC 9421), whose
 # signature base is written out here from RFC 9421 section 2.5 independently of the Rust code.
 SCOPE = 'admin:cache.purge'
-xsudo = device_token('https://auth.elide.cloud/token', 60, 'exchange sudo', {'scope':SCOPE}, key=sk, typ='vnd.elide.cloud#sudo+jwt')
+RESOURCE = 'https://admin.elide.cloud'
+xsudo = device_token('https://auth.elide.cloud/token', 60, 'exchange sudo', {'scope':SCOPE,'resource':RESOURCE}, key=sk, typ='vnd.elide.cloud#sudo+jwt')
 AT_TYP = 'at+jwt'
 ah = {'typ':AT_TYP,'alg':COMPOSITE384,'kid':ISS_KID}
-ap = {'iss':'https://auth.elide.cloud','sub':SUB,'preferred_username':USER,'aud':'https://admin.elide.cloud','client_id':dk.kid,
+ap = {'iss':'https://auth.elide.cloud','sub':SUB,'preferred_username':USER,'aud':RESOURCE,'client_id':dk.kid,
       'iat':IAT+5,'exp':IAT+65,'jti':seed('jti access').hex()[:32],'scope':SCOPE,'cnf':{'kid':dk.kid}}
 def issuer_sign(si): return es384_sign(iss_ec, si) + iss_pq.sign(si, context=AT_TYP.encode())
 access = jws(ah, ap, issuer_sign)
@@ -401,13 +402,20 @@ out['token_exchange'] = {'exchange_sudo_token':xsudo,
 
 # The ECDSA and ML-DSA signatures above are randomized, so every vector already in the committed
 # file is kept byte for byte and only missing ones are added. KERIS_REGENERATE=1 regenerates
-# them all; KERIS_REGENERATE=name[,name...] regenerates only the named top-level vectors.
+# them all; KERIS_REGENERATE=name[,name...] regenerates only the named top-level vectors, and
+# name/member regenerates one member of a top-level vector and keeps the rest of it.
 VECTORS = 'elide-cloud-token-vectors.json'
 regenerate = os.environ.get('KERIS_REGENERATE', '')
 if regenerate != '1' and os.path.exists(VECTORS):
-    fresh = set(filter(None, regenerate.split(',')))
+    names = set(filter(None, regenerate.split(',')))
+    fresh = {n for n in names if '/' not in n}
+    members = [n.split('/', 1) for n in names if '/' in n]
     assert fresh <= set(out), fresh - set(out)
+    assert all(k in out and m in out[k] for k, m in members), members
     committed = json.load(open(VECTORS))
+    for k, m in members:
+        if k in committed:
+            committed[k] = {**committed[k], m: out[k][m]}
     # The epy ciphertext is deterministic: a kept vector must still be what this script computes.
     assert 'epy' in fresh or 'epy' not in committed or committed['epy']['epy'] == out['epy']['epy']
     for k, v in committed.items():

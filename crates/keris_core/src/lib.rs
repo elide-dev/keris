@@ -42,6 +42,8 @@ mod json;
 mod jwk;
 mod keyset;
 mod kid;
+mod metadata;
+mod origin;
 mod sshsig;
 mod token;
 mod typ;
@@ -56,10 +58,10 @@ pub use claims::{Claims, ClaimsError, Confirmation, LifetimeError, Subject, chec
 pub use composite::{CompositeError, CompositeSignature, HTTPSIG_CONTEXT};
 pub use device_secret::{DEVICE_SECRET_LEN, DeviceSecret, DeviceSecretLengthError};
 pub use digest::{ContentDigest, ContentDigestError};
-pub use enrollment_response::{EnrollmentResponse, EnrollmentResponseError, EnrollmentSecret};
+pub use enrollment_response::{EnrollmentResponse, EnrollmentResponseError, EnrollmentResponseJson, EnrollmentSecret};
 pub use epy::{
   ENCAPSULATED_KEY_LEN, EncryptedPayload, EpyError, EpyHeader, HPKE_INFO, MAX_PLAINTEXT_LEN, MAX_PSK_ID_LEN,
-  PLAINTEXT_PADDING_BLOCK, RESERVED_PLAINTEXT_CLAIMS, check_plaintext, pad_plaintext,
+  MIN_PSK_ID_BYTES, PLAINTEXT_PADDING_BLOCK, RESERVED_PLAINTEXT_CLAIMS, check_plaintext, pad_plaintext,
 };
 pub use framing::{Compact, FramingError, MAX_ENROLLMENT_BYTES, MAX_TOKEN_BYTES};
 pub use header::{DpopHeader, HeaderError, JwsHeader, ProtectedHeader};
@@ -72,9 +74,11 @@ pub use jwk::{CompositePublicKey, Curve, EcPublicJwk, KeyError, MlDsa87PublicJwk
 pub use keyset::{
   CERT_TYPE_URI_PRIVATE, CERT_URI, EncryptionKey, IssuerKey, KEY_SET_MAX_LIFETIME, KEY_SET_TYPE, KeySet, KeySetError,
   MAX_KEY_SET_BYTES, MAX_KEY_SET_KEYS, MAX_ROOT_SIGNATURES, ROOT_ML_DSA_CONTEXT, RootAlgorithm, RootKey, RootSignature,
-  SignedKeySet, key_set_from_cert_rdata,
+  SignedKeySet, cert_rdata, key_set_from_cert_rdata,
 };
 pub use kid::{CompositeKeyId, KeyRole, Kid, KidError, MAX_SERVER_KID_LEN, ServerKeyId, SshFingerprint};
+pub use metadata::{MAX_METADATA_BYTES, METADATA_PATH, MetadataError, ServerMetadata, TOKEN_EXCHANGE_GRANT_TYPE};
+pub use origin::is_https_origin;
 pub use sshsig::{
   ENROLL_NAMESPACE, HASH_ALGORITHM, JWT_NAMESPACE, MAX_RSA_BITS, MIN_RSA_BITS, Namespace, SshPublicKey, SshSig,
   SshSignature, SshsigError, signed_data,

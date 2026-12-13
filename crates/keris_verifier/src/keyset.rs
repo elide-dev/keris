@@ -50,23 +50,25 @@ impl RootKeys {
   /// Returns [`KeySetError::Malformed`] without at least one root of each algorithm, with the
   /// same root twice, or with an `ES384` root that is not a point on P-384.
   pub fn new(roots: impl IntoIterator<Item = RootKey>) -> Result<Self, KeySetError> {
-    let mut keys: Vec<(String, RootKey)> = Vec::new();
-    for root in roots {
-      if let RootKey::Es384(key) = &root
-        && !on_p384(key)
-      {
-        return Err(KeySetError::Malformed);
-      }
-      let kid = root.kid();
-      if keys.iter().any(|(existing, _)| *existing == kid) {
-        return Err(KeySetError::Malformed);
-      }
-      keys.push((kid, root));
-    }
-    let has = |alg| keys.iter().any(|(_, key)| key.alg() == alg);
+    // Cheapest first: the algorithms, a repeated key (the same key has the same thumbprint, so
+    // comparing keys finds what comparing `kid`s would), the curve, and the thumbprints last.
+    let roots: Vec<RootKey> = roots.into_iter().collect();
+    let has = |alg| roots.iter().any(|key| key.alg() == alg);
     if !has(RootAlgorithm::Es384) || !has(RootAlgorithm::MlDsa87) {
       return Err(KeySetError::Malformed);
     }
+    for (index, root) in roots.iter().enumerate() {
+      if roots.iter().skip(index.saturating_add(1)).any(|other| other == root) {
+        return Err(KeySetError::Malformed);
+      }
+    }
+    if roots
+      .iter()
+      .any(|root| matches!(root, RootKey::Es384(key) if !on_p384(key)))
+    {
+      return Err(KeySetError::Malformed);
+    }
+    let keys = roots.into_iter().map(|root| (root.kid(), root)).collect();
     Ok(Self { keys })
   }
 

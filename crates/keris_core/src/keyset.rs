@@ -379,6 +379,25 @@ impl KeySet {
   /// The payload as compact JSON, in the member order described on [`KeySet`].
   #[must_use]
   pub fn to_json(&self) -> String {
+    ObjectWriter::new()
+      .objects("keys", self.jwks())
+      .uint("iat", self.iat)
+      .uint("exp", self.exp)
+      .finish()
+  }
+
+  /// The plain JWK Set served at `jwks_uri` (section "Root of trust"): the same keys as
+  /// [`Self::to_json`], in the same order, under `keys` alone, without `iat` and `exp`.
+  ///
+  /// It is for tooling and debugging. Nothing signs it, and Elide clients and servers never trust
+  /// it alone.
+  #[must_use]
+  pub fn to_jwks_json(&self) -> String {
+    ObjectWriter::new().objects("keys", self.jwks()).finish()
+  }
+
+  /// Every published JWK, in document order.
+  fn jwks(&self) -> impl Iterator<Item = ObjectWriter> + '_ {
     let signing = self.signing.iter().flat_map(|key| {
       let ec = key.key.ec();
       let pq = key.key.pq();
@@ -408,11 +427,7 @@ impl KeySet {
         .str("use", ENCRYPTION_USE)
         .str("alg", Algorithm::Hpke1.as_str())
     });
-    ObjectWriter::new()
-      .objects("keys", signing.chain(encryption))
-      .uint("iat", self.iat)
-      .uint("exp", self.exp)
-      .finish()
+    signing.chain(encryption)
   }
 }
 
@@ -628,6 +643,26 @@ fn root_signature(element: &Json) -> Result<RootSignature, KeySetError> {
   })
 }
 
+/// The RDATA of the DNS CERT record that carries `document`, the exact bytes served at
+/// `signed_jwks_uri` (section "CERT: the key set in DNS"): certificate type 253, key tag 0,
+/// algorithm 0, then [`CERT_URI`], a NUL byte, and the document. The inverse of
+/// [`key_set_from_cert_rdata`].
+///
+/// # Errors
+///
+/// Returns [`KeySetError::Malformed`] for an empty document and [`KeySetError::TooLarge`] for one
+/// over [`MAX_KEY_SET_BYTES`].
+pub fn cert_rdata(document: &[u8]) -> Result<Vec<u8>, KeySetError> {
+  if document.is_empty() {
+    return Err(KeySetError::Malformed);
+  }
+  if document.len() > MAX_KEY_SET_BYTES {
+    return Err(KeySetError::TooLarge);
+  }
+  let [high, low] = CERT_TYPE_URI_PRIVATE.to_be_bytes();
+  Ok([&[high, low, 0, 0, 0][..], CERT_URI.as_bytes(), &[0], document].concat())
+}
+
 /// The signed key set bytes from the RDATA of its DNS CERT record (section "CERT: the key set in
 /// DNS"): certificate type 253, key tag 0, algorithm 0, then [`CERT_URI`], a NUL byte, and the
 /// exact bytes served at `signed_jwks_uri`. Verify them as the HTTPS copy.
@@ -686,6 +721,18 @@ mod tests {
     .unwrap()
   }
 
+  /// A set of one encryption key: no ML-DSA key to encode or parse, for the cases that are not
+  /// about the keys.
+  fn small_set() -> KeySet {
+    KeySet::new(
+      IAT,
+      IAT + 86_400,
+      Vec::new(),
+      vec![EncryptionKey::new(kid("srv-enc-2026-12"), p384(3)).unwrap()],
+    )
+    .unwrap()
+  }
+
   fn roots() -> [RootKey; 2] {
     [RootKey::es384(p384(9)).unwrap(), RootKey::MlDsa87(pq(8))]
   }
@@ -696,16 +743,16 @@ mod tests {
     let pairs: Vec<(String, String)> = headers
       .iter()
       .map(|header| {
-        let len = if header.contains("ES384") { 96 } else { 4627 };
+        let len = if header.contains(r#""alg":"ML-DSA-87""#) {
+          4627
+        } else {
+          96
+        };
         (base64url::encode(header.as_bytes()), base64url::encode(&vec![5; len]))
       })
       .collect();
     let refs: Vec<(&str, &str)> = pairs.iter().map(|(p, s)| (p.as_str(), s.as_str())).collect();
     SignedKeySet::serialize(&payload, &refs)
-  }
-
-  fn headers() -> Vec<String> {
-    roots().iter().map(RootKey::protected_header).collect()
   }
 
   #[test]
@@ -729,6 +776,15 @@ mod tests {
   }
 
   #[test]
+  fn the_plain_jwks_has_the_same_keys_without_iat_and_exp() {
+    let set = set();
+    let json = set.to_json();
+    let plain = set.to_jwks_json();
+    let suffix = format!(r#","iat":{IAT},"exp":{}}}"#, IAT + 86_400);
+    assert_eq!(json.strip_suffix(&suffix).map(|keys| format!("{keys}}}")), Some(plain));
+  }
+
+  #[test]
   fn root_keys_name_themselves_by_thumbprint() {
     let [es, ml] = roots();
     assert_eq!(es.alg(), RootAlgorithm::Es384);
@@ -748,30 +804,44 @@ mod tests {
 
   #[test]
   fn parses_a_signed_set() {
-    let text = signed(&set().to_json(), &headers());
-    let parsed = SignedKeySet::parse(text.as_bytes()).unwrap();
-    assert_eq!(parsed.key_set_unverified(), &set());
+    // Under Miri, base64 and SHA-256 cost about 5 ms a byte, and an ML-DSA key or signature is
+    // several kilobytes: there the set is the one-key set and only the ES384 root signs, and
+    // `round_trips_in_the_published_member_order` parses the ML-DSA key instead.
+    let set = if cfg!(miri) { small_set() } else { set() };
+    let json = set.to_json();
     let [es, ml] = roots();
+    let es_header = es.protected_header();
+    let headers = if cfg!(miri) {
+      vec![es_header]
+    } else {
+      vec![es_header, ml.protected_header()]
+    };
+    let text = signed(&json, &headers);
+    let parsed = SignedKeySet::parse(text.as_bytes()).unwrap();
+    assert_eq!(parsed.key_set_unverified(), &set);
     let signatures = parsed.signatures();
-    assert_eq!(signatures.len(), 2);
+    assert_eq!(signatures.len(), headers.len());
     assert_eq!(
       (signatures[0].alg(), signatures[0].kid()),
       (RootAlgorithm::Es384, es.kid().as_str())
     );
-    assert_eq!(
-      (signatures[1].alg(), signatures[1].kid()),
-      (RootAlgorithm::MlDsa87, ml.kid().as_str())
-    );
-    assert_eq!(signatures[1].signature().len(), 4627);
+    assert_eq!(signatures[0].signature().len(), 96);
+    if !cfg!(miri) {
+      assert_eq!(
+        (signatures[1].alg(), signatures[1].kid()),
+        (RootAlgorithm::MlDsa87, ml.kid().as_str())
+      );
+      assert_eq!(signatures[1].signature().len(), 4627);
+    }
     let input = parsed.signing_input(&signatures[0]);
     let expected = format!(
       "{}.{}",
       base64url::encode(es.protected_header().as_bytes()),
-      base64url::encode(set().to_json().as_bytes())
+      base64url::encode(json.as_bytes())
     );
     assert_eq!(input, expected.as_bytes());
     assert!(format!("{parsed:?}").starts_with("SignedKeySet"));
-    assert_eq!(parsed.into_key_set_unverified(), set());
+    assert_eq!(parsed.into_key_set_unverified(), set);
   }
 
   #[test]
@@ -817,8 +887,9 @@ mod tests {
       (r#"{"keys":["#, r#"{"keys":[1,"#, KeySetError::Malformed),
       (r#"{"keys":["#, r#"{"x":1,"x":2,"keys":["#, KeySetError::Malformed),
     ];
-    // Each case parses about 4 KB of JSON, which takes seconds under Miri.
-    let run = if cfg!(miri) { 4 } else { cases.len() };
+    // Each case parses about 4 KB of JSON with an ML-DSA key, which takes tens of seconds under
+    // Miri.
+    let run = if cfg!(miri) { 2 } else { cases.len() };
     for (from, to, error) in cases.into_iter().take(run) {
       let bad = json.replacen(from, to, 1);
       assert_ne!(bad, json, "{from}");
@@ -864,31 +935,42 @@ mod tests {
 
   #[test]
   fn signed_set_rejections() {
-    let json = set().to_json();
-    let good = signed(&json, &headers());
+    // The payload is parsed before the signatures, so every case here carries the one-key set:
+    // the full set's ML-DSA key would cost tens of seconds per case under Miri. The one case
+    // that needs an ML-DSA root, and its 4627-byte signature, runs natively only.
+    let json = small_set().to_json();
+    let [es, ml] = roots();
+    let es_header = es.protected_header();
+    let good = signed(&json, core::slice::from_ref(&es_header));
+    assert!(SignedKeySet::parse(good.as_bytes()).is_ok());
     assert_eq!(
       SignedKeySet::parse(&vec![b' '; MAX_KEY_SET_BYTES + 1]).err(),
       Some(KeySetError::TooLarge)
     );
-    let [es, ml] = roots();
-    let es_header = es.protected_header();
-    let ml_header = ml.protected_header();
-    let header_cases: [Vec<String>; 8] = [
+    let mut header_cases: Vec<Vec<String>> = vec![
       Vec::new(),
       vec![es_header.clone(); 2],
-      vec![
-        es_header.clone(),
-        ml_header.clone(),
-        es_header.replace("ES384", "ES256"),
-        ml_header,
-      ],
+      vec![es_header.clone(), es_header.replace("ES384", "ES256")],
       vec![es_header.replace(r#""typ":"vnd.elide.cloud#jwks+json""#, r#""typ":"JWT""#)],
       vec![es_header.replace(r#","kid""#, r#","crit":["b64"],"kid""#)],
       vec![es_header.replace(&es.kid(), "srv-root")],
       vec![es_header.replace(r#""alg":"ES384""#, r#""alg":"ES384+ML-DSA-87""#)],
       vec![es_header.replace(r#""typ":"vnd.elide.cloud#jwks+json","#, "")],
     ];
-    for headers in header_cases {
+    if !cfg!(miri) {
+      // Four signatures are allowed, but not one with an unknown `alg` among them.
+      let ml_header = ml.protected_header();
+      header_cases.push(vec![
+        es_header.clone(),
+        ml_header.clone(),
+        es_header.replace("ES384", "ES256"),
+        ml_header,
+      ]);
+    }
+    // Under Miri each case still takes about a second: there a sample runs, one of each kind.
+    let sample = |all: usize| if cfg!(miri) { 3 } else { all };
+    let run = sample(header_cases.len());
+    for headers in header_cases.into_iter().take(run) {
       assert_eq!(
         SignedKeySet::parse(signed(&json, &headers).as_bytes()).err(),
         Some(KeySetError::Malformed),
@@ -900,7 +982,7 @@ mod tests {
       SignedKeySet::parse(signed(&json, &five).as_bytes()).err(),
       Some(KeySetError::Malformed)
     );
-    for (from, to) in [
+    let edits = [
       (r#"{"payload""#, r#"{"header":{},"payload""#),
       (r#""protected""#, r#""header":{"alg":"ES384"},"protected""#),
       (r#""signatures":["#, r#""signatures":[1,"#),
@@ -908,7 +990,8 @@ mod tests {
       (r#"{"payload":""#, r#"{"payload":"eyJ9"#),
       // An ES384 signature of the ML-DSA length.
       (r#""signature":"BQUF"#, r#""signature":"BQUFBQUF"#),
-    ] {
+    ];
+    for (from, to) in edits.into_iter().take(sample(edits.len())) {
       let bad = good.replacen(from, to, 1);
       assert_ne!(bad, good, "{from}");
       assert_eq!(
@@ -918,8 +1001,9 @@ mod tests {
       );
     }
     let bad_set = json.replacen(r#""use":"enc""#, r#""use":"sig""#, 1);
+    assert_ne!(bad_set, json);
     assert_eq!(
-      SignedKeySet::parse(signed(&bad_set, &headers()).as_bytes()).err(),
+      SignedKeySet::parse(signed(&bad_set, core::slice::from_ref(&es_header)).as_bytes()).err(),
       Some(KeySetError::Key)
     );
   }
@@ -929,6 +1013,16 @@ mod tests {
     let set = b"{\"payload\":\"\"}";
     let rdata = [&[0, 253, 0, 0, 0][..], CERT_URI.as_bytes(), &[0], set].concat();
     assert_eq!(key_set_from_cert_rdata(&rdata), Ok(&set[..]));
+    assert_eq!(cert_rdata(set), Ok(rdata));
+    assert_eq!(cert_rdata(b""), Err(KeySetError::Malformed));
+    assert_eq!(
+      cert_rdata(&vec![b' '; MAX_KEY_SET_BYTES]).map(|rdata| rdata.len()),
+      Ok(MAX_KEY_SET_BYTES + 45)
+    );
+    assert_eq!(
+      cert_rdata(&vec![b' '; MAX_KEY_SET_BYTES + 1]),
+      Err(KeySetError::TooLarge)
+    );
     for bad in [
       [&[0, 254, 0, 0, 0][..], CERT_URI.as_bytes(), &[0], set].concat(),
       [&[0, 253, 0, 1, 0][..], CERT_URI.as_bytes(), &[0], set].concat(),

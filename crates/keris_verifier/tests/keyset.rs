@@ -24,14 +24,33 @@ const NOW: u64 = 1_797_019_740;
 mod support {
   use super::*;
 
-  /// The vector file, parsed once per test process: each parse costs seconds under Miri.
-  pub(super) fn vectors() -> &'static Value {
-    static PARSED: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| serde_json::from_str(VECTORS).unwrap());
-    &PARSED
+  /// One top-level member of the vector file, parsed on first use and kept for the process. Each
+  /// test parses only the members it reads: serde_json takes tens of seconds over all 157 KB under
+  /// Miri. The file is written with two-space indentation, so a top-level member is the text from
+  /// its `\n  "name": ` line to the next line that starts a top-level member.
+  pub(super) fn vector(name: &str) -> &'static Value {
+    static PARSED: std::sync::Mutex<Vec<(String, &'static Value)>> = std::sync::Mutex::new(Vec::new());
+    let mut parsed = PARSED.lock().unwrap();
+    if let Some((_, value)) = parsed.iter().find(|(parsed, _)| parsed == name) {
+      return value;
+    }
+    let (_, rest) = VECTORS.split_once(&format!("\n  \"{name}\": ")).unwrap();
+    let text = rest
+      .split_once("\n  \"")
+      .map_or_else(|| rest.rsplit_once("\n}").unwrap().0, |(member, _)| member);
+    let value: &'static Value = Box::leak(Box::new(
+      serde_json::from_str(text.trim_end().trim_end_matches(',')).unwrap(),
+    ));
+    parsed.push((name.to_owned(), value));
+    value
   }
 
   pub(super) fn text(pointer: &str) -> &'static str {
-    vectors().pointer(pointer).and_then(Value::as_str).unwrap()
+    let (name, rest) = pointer.trim_start_matches('/').split_once('/').unwrap();
+    vector(name)
+      .pointer(&format!("/{rest}"))
+      .and_then(Value::as_str)
+      .unwrap()
   }
 
   pub(super) fn signed() -> &'static str {
@@ -39,12 +58,12 @@ mod support {
   }
 
   pub(super) fn es384_root() -> RootKey {
-    let json = vectors()["server_key_set"]["root_keys"]["es384"].to_string();
+    let json = vector("server_key_set")["root_keys"]["es384"].to_string();
     RootKey::es384(EcPublicJwk::from_json(json.as_bytes()).unwrap()).unwrap()
   }
 
   pub(super) fn ml_dsa_root() -> RootKey {
-    let json = vectors()["server_key_set"]["root_keys"]["ml_dsa_87"].to_string();
+    let json = vector("server_key_set")["root_keys"]["ml_dsa_87"].to_string();
     RootKey::MlDsa87(MlDsa87PublicJwk::from_json(json.as_bytes()).unwrap())
   }
 
@@ -122,23 +141,35 @@ use support::*;
 
 #[test]
 fn root_keys_need_one_of_each_algorithm() {
-  assert_eq!(RootKeys::new([es384_root()]).err(), Some(KeySetError::Malformed));
-  assert_eq!(RootKeys::new([ml_dsa_root()]).err(), Some(KeySetError::Malformed));
+  // Each root is decoded once, and only the last `RootKeys::new` reaches the ML-DSA thumbprint,
+  // which costs tens of seconds under Miri: the refusals come on cheaper checks first.
+  let (es, ml) = (es384_root(), ml_dsa_root());
+  assert_eq!(RootKeys::new([es.clone()]).err(), Some(KeySetError::Malformed));
+  assert_eq!(RootKeys::new([ml.clone()]).err(), Some(KeySetError::Malformed));
   assert_eq!(
-    RootKeys::new([es384_root(), ml_dsa_root(), es384_root()]).err(),
+    RootKeys::new([es.clone(), ml.clone(), es.clone()]).err(),
+    Some(KeySetError::Malformed)
+  );
+  assert_eq!(
+    RootKeys::new([es.clone(), ml.clone(), ml.clone()]).err(),
     Some(KeySetError::Malformed)
   );
   // Not a point on P-384.
   let off_curve = RootKey::es384(EcPublicJwk::new(keris_core::Curve::P384, &[1; 48], &[1; 48]).unwrap()).unwrap();
   assert_eq!(
-    RootKeys::new([off_curve, ml_dsa_root()]).err(),
+    RootKeys::new([off_curve, ml.clone()]).err(),
     Some(KeySetError::Malformed)
   );
-  let roots = roots();
-  let debug = format!("{roots:?}");
-  assert!(debug.contains(text("/server_key_set/root_kids/es384")), "{debug}");
-  assert_eq!(es384_root().kid(), text("/server_key_set/root_kids/es384"));
-  assert_eq!(ml_dsa_root().kid(), text("/server_key_set/root_kids/ml_dsa_87"));
+  // The roots are named by their thumbprints, which the vector lists.
+  let debug = format!("{:?}", RootKeys::new([es, ml]).unwrap());
+  assert_eq!(
+    debug,
+    format!(
+      "[{:?}, {:?}]",
+      text("/server_key_set/root_kids/es384"),
+      text("/server_key_set/root_kids/ml_dsa_87")
+    )
+  );
 }
 
 #[test]
@@ -146,21 +177,49 @@ fn the_vector_parses_and_the_cert_record_carries_it() {
   let document = KeySetDocument::parse(signed().as_bytes()).unwrap();
   assert!(format!("{document:?}").starts_with("KeySetDocument"));
   // The record's bytes, in standard base64: the `Client-Cert` field form without its colons.
-  let rdata = keris_core::parse_client_cert_field(&format!(":{}:", text("/server_key_set/cert_rdata_base64"))).unwrap();
+  // Decoding all 16 KB costs about a minute under Miri, so there only the first 66 bytes, the
+  // framing and the start of the document, are compared with the record rebuilt from the
+  // document; natively the whole record is.
+  let encoded = text("/server_key_set/cert_rdata_base64");
+  let rdata = keris_core::cert_rdata(signed().as_bytes()).unwrap();
+  let (head, _) = encoded.split_at(88);
+  assert!(rdata.starts_with(&keris_core::parse_client_cert_field(&format!(":{head}:")).unwrap()));
+  if !cfg!(miri) {
+    assert_eq!(
+      keris_core::parse_client_cert_field(&format!(":{encoded}:")).unwrap(),
+      rdata
+    );
+  }
   assert_eq!(key_set_from_cert_rdata(&rdata), Ok(signed().as_bytes()));
   assert_eq!(
     KeySetDocument::parse(&vec![b' '; keris_core::MAX_KEY_SET_BYTES + 1]).err(),
     Some(KeySetError::TooLarge)
   );
-  for bad in [
-    edited(|value| value["header"] = serde_json::json!({})),
-    edited(|value| value["signatures"] = serde_json::json!([])),
-    edited(|value| value["signatures"][0]["signature"] = Value::from("AAAA")),
-    edited(|value| value["payload"] = Value::from(base64url::encode(b"{\"keys\":[],\"iat\":1,\"exp\":2}"))),
-  ] {
+  // Edits of the 12 KB document by string, not through serde: each reparse costs seconds under
+  // Miri. There only the first runs, which fails before the payload is decoded; keris_core's
+  // tests reject every malformed serialization with a one-key set instead.
+  let (payload, signatures) = signed().split_once(r#","signatures":"#).unwrap();
+  let cases = [
+    signed().replacen(r#"{"payload""#, r#"{"header":{},"payload""#, 1),
+    format!("{payload},\"signatures\":[]}}"),
+    {
+      let (head, tail) = signatures.split_once(r#""signature":""#).unwrap();
+      let (_, rest) = tail.split_once('"').unwrap();
+      format!("{payload},\"signatures\":{head}\"signature\":\"AAAA\"{rest}")
+    },
+    format!(
+      "{{\"payload\":\"{}\",\"signatures\":{signatures}",
+      base64url::encode(b"{\"keys\":[],\"iat\":1,\"exp\":2}")
+    ),
+  ];
+  let run = if cfg!(miri) { 1 } else { cases.len() };
+  for bad in cases.iter().take(run) {
+    assert_ne!(bad, signed());
     assert_eq!(
       KeySetDocument::parse(bad.as_bytes()).err(),
-      Some(KeySetError::Malformed)
+      Some(KeySetError::Malformed),
+      "{:.80}",
+      bad
     );
   }
 }
@@ -194,7 +253,7 @@ mod signed {
       assert_eq!(set.encryption_keys().len(), 1);
       assert_eq!(set.issuer_key(&encryption), None);
       // The encryption key is the `epy` vector's server key.
-      let epy = &vectors()["epy"]["server_encryption_key"];
+      let epy = &vector("epy")["server_encryption_key"];
       let jwk = set.encryption_key(&encryption).unwrap();
       assert_eq!(base64url::encode(jwk.x()), epy["x"].as_str().unwrap());
       assert_eq!(base64url::encode(jwk.y()), epy["y"].as_str().unwrap());

@@ -13,13 +13,45 @@ keywords.workspace = true
 [lib]
 bench = false
 
+[features]
+default = []
+# Issuer and root signing keys held in process memory: the access token signing key a server
+# unwraps from its KMS at startup, or a root key on an offline signing machine. Production code,
+# unlike keris_minter's test-only `software-keys`: the specification forbids software keys for
+# devices, not for servers.
+software-signer = ["dep:p384", "dep:ml-dsa"]
+# ML-DSA-87 verification of what clients present through AWS-LC; see keris_verifier's `aws-lc`.
+aws-lc = ["keris_verifier/aws-lc"]
+
 [dependencies]
 keris_core.workspace = true
-keris_verifier.workspace = true
+# An issuer accepts SSH-signed enrollment statements, and checks the key sets it assembles.
+keris_verifier = { workspace = true, features = ["ssh", "key-set"] }
+thiserror.workspace = true
+zeroize.workspace = true
+p384 = { workspace = true, optional = true }
+# `zeroize` wipes the expanded signing key on drop.
+ml-dsa = { workspace = true, optional = true, features = ["zeroize"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+base64ct.workspace = true
+keris_minter = { path = "../keris_minter", features = ["software-keys", "epy"] }
+# The resource server's side of an issued access token.
+keris_verifier = { workspace = true, features = ["access"] }
 
 # Tests on wasm32-unknown-unknown run in a JS host through wasm-bindgen-test.
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
 wasm-bindgen-test.workspace = true
+
+# These sign with software issuer and root keys.
+[[test]]
+name = "keyset"
+required-features = ["software-signer"]
+
+[[test]]
+name = "exchange"
+required-features = ["software-signer"]
 
 [lints]
 workspace = true

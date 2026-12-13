@@ -2,16 +2,50 @@
 //!
 //! This crate carries out the steps of the
 //! [token specification](https://elide-dev.github.io/keris/)
-//! that end with the server granting something: accepting an enrollment statement and pinning
-//! its keys (section 4), and exchanging a sudo token for an issuer-signed access token
-//! (section 13). It builds on `keris_verifier`, because every issuance starts by verifying
-//! what the client presented, and it performs no I/O: the pin store, the `jti` record and the
-//! clock are supplied by the caller.
+//! that end with the server granting something:
 //!
-//! Issuance is not implemented yet. [`Request`] names the requests an issuer will answer.
+//! - [`enrollment`]: accepting an enrollment statement, producing the record the pin store must
+//!   hold and, once the caller has written it, the enrollment response (sections "Enrollment
+//!   flow", "Enrollment rules", "Enrollment response" and "Device secret").
+//! - [`exchange`]: exchanging a sudo token for a single-use access token bound to the
+//!   enrollment's device key, signed by the issuer key (section "Token exchange profile").
+//! - [`UnsignedKeySet`]: publishing the server key set signed by the offline roots, as the signed
+//!   document, the plain JWK Set and the DNS CERT record, and [`ServerMetadata`], the RFC 8414
+//!   document at [`METADATA_PATH`] that points to them (section "Server key publication
+//!   profile").
+//!
+//! It builds on `keris_verifier`, because every issuance starts by verifying what the client
+//! presented. Like the rest of Keris it is synchronous and performs no I/O: the pin store, the
+//! `jti` record, the clock and every random byte are supplied by the caller, and the types are
+//! ordered so that nothing is handed back before the caller has recorded what it must.
+//!
+//! Signing keys are reached through [`IssuerSigner`] and [`RootSigner`], or two-step through the
+//! signing inputs. The `software-signer` feature adds keys held in process memory
+//! ([`software`]), which are legitimate for a server, unlike a client's device keys.
+
+pub mod enrollment;
+mod error;
+pub mod exchange;
+mod keyset;
+mod signer;
+#[cfg(feature = "software-signer")]
+pub mod software;
 
 use keris_core::TokenType;
-pub use keris_verifier::{Compact, FramingError};
+pub use keris_core::{METADATA_PATH, ServerMetadata};
+pub use keris_verifier::{Compact, FramingError, GitHubAccount};
+
+pub use enrollment::{
+  AcceptedEnrollment, CurrentEnrollment, EnrollmentRequest, FirstEnrollment, NewDeviceSecret, PendingEnrollment,
+  PinRecord, Renewal, StagedEnrollment,
+};
+pub use error::{IssueError, SignerError};
+pub use exchange::{
+  ExchangeEnrollment, ExchangeRequest, Grant, GrantedExchange, IssuedExchange, PendingExchange, TokenEndpointError,
+  UnsignedAccessToken, VerifiedExchange, token_endpoint_error,
+};
+pub use keyset::{PublishedKeySet, RootSigningRequest, UnsignedKeySet};
+pub use signer::{IssuerSigner, RootSigner, SIGNING_RANDOMNESS_LEN, SigningRandomness};
 
 /// A request an issuer answers, named by the token that opens it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

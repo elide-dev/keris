@@ -349,13 +349,24 @@ pub(crate) fn check_htu(value: &str) -> Result<(), ClaimsError> {
 }
 
 /// Checks an OAuth `scope`: space-separated scope tokens, each one or more of `%x21 / %x23-5B /
-/// %x5D-7E` (RFC 6749 section 3.3), with no empty token.
-pub(crate) fn check_scope(value: &str) -> Result<(), ClaimsError> {
+/// %x5D-7E` (RFC 6749 section 3.3), with no empty token and no token listed twice (section
+/// "Sudo token for the exchange").
+///
+/// # Errors
+///
+/// Returns [`ClaimsError::Invalid`] for any other value.
+pub fn check_scope(value: &str) -> Result<(), ClaimsError> {
   let scope_char = |b: u8| b == 0x21 || (0x23..=0x5b).contains(&b) || (0x5d..=0x7e).contains(&b);
-  if value
+  let well_formed = value
     .split(' ')
-    .all(|token| !token.is_empty() && token.bytes().all(scope_char))
-  {
+    .all(|token| !token.is_empty() && token.bytes().all(scope_char));
+  let repeated = value.split(' ').enumerate().any(|(index, token)| {
+    value
+      .split(' ')
+      .skip(index.saturating_add(1))
+      .any(|other| other == token)
+  });
+  if well_formed && !repeated {
     Ok(())
   } else {
     Err(ClaimsError::Invalid)
@@ -472,7 +483,19 @@ mod tests {
     }
     assert!(check_scope("admin:cache.purge").is_ok());
     assert!(check_scope("a b c").is_ok());
-    for bad in ["", " ", "a  b", " a", "a ", "a\"b", "a\\b", "é"] {
+    for bad in [
+      "",
+      " ",
+      "a  b",
+      " a",
+      "a ",
+      "a\"b",
+      "a\\b",
+      "é",
+      "a a",
+      "a b a",
+      "admin:x admin:x",
+    ] {
       assert!(check_scope(bad).is_err(), "{bad:?}");
     }
   }

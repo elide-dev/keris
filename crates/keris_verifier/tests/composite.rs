@@ -32,13 +32,32 @@ mod support {
   use super::*;
 
   /// The vector file, parsed once per test process: each parse costs seconds under Miri.
-  pub(super) fn vectors() -> &'static Value {
-    static PARSED: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| serde_json::from_str(VECTORS).unwrap());
-    &PARSED
+  /// One top-level member of the vector file, parsed from its own text on first use: under Miri,
+  /// parsing the whole 157 KB file costs about 15 s on CI.
+  pub(super) fn vector(name: &str) -> &'static Value {
+    static PARSED: std::sync::Mutex<Vec<(String, &'static Value)>> = std::sync::Mutex::new(Vec::new());
+    let mut parsed = PARSED.lock().unwrap();
+    if let Some((_, value)) = parsed.iter().find(|(parsed, _)| parsed == name) {
+      return value;
+    }
+    let (_, rest) = VECTORS.split_once(&format!("\n  \"{name}\": ")).unwrap();
+    let text = rest
+      .split_once("\n  \"")
+      .map_or_else(|| rest.rsplit_once("\n}").unwrap().0, |(member, _)| member);
+    let value: &'static Value = Box::leak(Box::new(
+      serde_json::from_str(text.trim_end().trim_end_matches(',')).unwrap(),
+    ));
+    parsed.push((name.to_owned(), value));
+    value
   }
 
   pub(super) fn token(pointer: &str) -> String {
-    vectors().pointer(pointer).and_then(Value::as_str).unwrap().to_owned()
+    let (name, rest) = pointer.trim_start_matches('/').split_once('/').unwrap();
+    vector(name)
+      .pointer(&format!("/{rest}"))
+      .and_then(Value::as_str)
+      .unwrap()
+      .to_owned()
   }
 
   pub(super) fn key(role: KeyRole) -> SoftwareCompositeKey {
@@ -56,7 +75,7 @@ mod support {
       KeyRole::Device => "dk",
       KeyRole::Sudo => "sk",
     };
-    let json = vectors()["enrollment_statement"]["payload"]["keys"][name].to_string();
+    let json = vector("enrollment_statement")["payload"]["keys"][name].to_string();
     CompositePublicKey::from_json(json.as_bytes()).unwrap()
   }
 
@@ -399,7 +418,7 @@ fn the_ml_dsa_context_separates_token_types() {
 fn a_bound_token_without_its_certificate_is_refused() {
   let device_key = key(KeyRole::Device);
   let token = token("/mtls/bound_device_token/token");
-  let aud = vectors()["mtls"]["bound_device_token"]["payload"]["aud"]
+  let aud = vector("mtls")["bound_device_token"]["payload"]["aud"]
     .as_str()
     .unwrap()
     .to_owned();
@@ -488,6 +507,7 @@ fn a_sudo_token_must_match_its_request() {
     IAT,
     jti(4),
     "admin:cache.purge",
+    ADMIN,
   )
   .build(sudo_key.alg(), sudo_key.kid())
   .unwrap()
@@ -505,8 +525,6 @@ fn a_sudo_token_must_match_its_request() {
 
 #[test]
 fn device_and_sudo_tokens_do_not_stand_in_for_each_other() {
-  let device_key = public(KeyRole::Device);
-  let sudo_key = public(KeyRole::Sudo);
   let device_token = token("/tier3_device_token/token");
   let sudo_token = token("/tier4_sudo_token/token");
   assert_eq!(SudoToken::parse(&device_token).err(), Some(VerifyError::TypeMismatch));
@@ -514,6 +532,13 @@ fn device_and_sudo_tokens_do_not_stand_in_for_each_other() {
   // A sudo `typ` with a device kid.
   let relabelled = with_segment(&sudo_token, 0, "\"kid\":\"sk:", "\"kid\":\"dk:");
   assert_eq!(SudoToken::parse(&relabelled).err(), Some(VerifyError::UnknownKey));
+  // Natively only: under Miri, parsing a pinned ML-DSA-87 key and computing its key ID cost about
+  // 45 s on CI per key. The token types are told apart above, before any key is read.
+  if cfg!(miri) {
+    return;
+  }
+  let device_key = public(KeyRole::Device);
+  let sudo_key = public(KeyRole::Sudo);
   // The sudo key pinned where the device key should be.
   let result = device(&device_token, &pin(&sudo_key), &Context::new(IAT, CACHE));
   assert_eq!(result.err(), Some(VerifyError::UnknownKey));
@@ -614,4 +639,87 @@ proptest! {
       prop_assert!(device(&token, &pin(device_key.public_key()), &context).is_ok());
     }
   }
+}
+
+/// The exchange form at the issuer's token endpoint: the committed vector verifies with its
+/// `scope` and `resource` parameters, and nothing else stands in for it.
+#[test]
+#[cfg_attr(miri, ignore = "ML-DSA under Miri takes minutes per operation; see the module docs")]
+fn the_exchange_form_verifies_at_the_token_endpoint() {
+  const TOKEN_ENDPOINT: &str = "https://auth.elide.cloud/token";
+  const SCOPE: &str = "admin:cache.purge";
+  let sudo_key = public(KeyRole::Sudo);
+  let exchange_token = token("/token_exchange/exchange_sudo_token/token");
+  let exchange_for = |token: &str, context: &Context<'_>, scope: &str, resource: &str| {
+    SudoToken::parse(token)?.verify_exchange(&pin(&sudo_key), context, scope, resource)
+  };
+  let exchange = |token: &str, context: &Context<'_>, scope: &str| exchange_for(token, context, scope, ADMIN);
+  for context in contexts(IAT, TOKEN_ENDPOINT) {
+    let unconsumed = exchange(&exchange_token, &context, SCOPE).unwrap();
+    let replay = unconsumed.replay_key();
+    assert_eq!(
+      (replay.typ, replay.jti),
+      (TokenType::Sudo, "8028b6b49edc2c194aa48a6aff48ca14")
+    );
+    assert_eq!(replay.record_until, IAT + 60 + 60);
+    let verified = unconsumed.consumed(true).unwrap();
+    assert_eq!(
+      verified.claims().request,
+      keris_core::claims::SudoRequest::Exchange {
+        scope: SCOPE.into(),
+        resource: ADMIN.into()
+      }
+    );
+  }
+  let context = Context::new(IAT, TOKEN_ENDPOINT);
+  // The `scope` parameter must be the claim, byte for byte: no subset, superset, reordering or
+  // other spacing.
+  for scope in [
+    "",
+    "admin:cache",
+    "admin:cache.purge admin:x",
+    " admin:cache.purge",
+    "ADMIN:cache.purge",
+  ] {
+    assert_eq!(
+      exchange(&exchange_token, &context, scope).err(),
+      Some(VerifyError::Request),
+      "{scope}"
+    );
+  }
+  // The `resource` parameter must be the claim, byte for byte: an approval for one resource server
+  // is not one for another, nor for another spelling of the same origin.
+  for resource in [
+    "",
+    CACHE,
+    "https://admin.elide.cloud/",
+    "https://admin.elide.cloud:443",
+    "https://ADMIN.elide.cloud",
+  ] {
+    assert_eq!(
+      exchange_for(&exchange_token, &context, SCOPE, resource).err(),
+      Some(VerifyError::Request),
+      "{resource}"
+    );
+  }
+  // Another audience, a lapsed token, a key other than the pinned sudo key.
+  assert_eq!(
+    exchange(&exchange_token, &Context::new(IAT, ADMIN), SCOPE).err(),
+    Some(VerifyError::Audience)
+  );
+  assert_eq!(
+    exchange(&exchange_token, &Context::new(IAT + 121, TOKEN_ENDPOINT), SCOPE).err(),
+    Some(VerifyError::Time)
+  );
+  let device_key = public(KeyRole::Device);
+  let wrong_pin = SudoToken::parse(&exchange_token)
+    .unwrap()
+    .verify_exchange(&pin(&device_key), &context, SCOPE, ADMIN);
+  assert_eq!(wrong_pin.err(), Some(VerifyError::UnknownKey));
+  // The direct form is not an exchange.
+  let direct = token("/tier4_sudo_token/token");
+  assert_eq!(
+    exchange(&direct, &Context::new(IAT, ADMIN), SCOPE).err(),
+    Some(VerifyError::Request)
+  );
 }

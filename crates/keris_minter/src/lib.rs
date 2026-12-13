@@ -43,6 +43,7 @@ mod enrollment;
 #[cfg(feature = "epy")]
 mod epy;
 mod error;
+mod exchange;
 #[cfg(feature = "epy")]
 mod hpke1;
 mod httpsig;
@@ -61,6 +62,7 @@ pub use enrollment::EnrollmentBuilder;
 #[cfg(feature = "epy")]
 pub use epy::{EPHEMERAL_IKM_LEN, EphemeralKeyMaterial, EpySealer, ServerEncryptionKey};
 pub use error::{MintError, SignerError};
+pub use exchange::exchange_request_body;
 pub use httpsig::{DEFAULT_SIGNATURE_LABEL, RequestSignature, RequestSignatureBuilder, UnsignedRequestSignature};
 pub use jti::{DpopJti, Jti, MAX_JTI_BYTES, MIN_DPOP_JTI_BYTES, MIN_JTI_BYTES};
 pub use keris_core::{DeviceSecret, MAX_ENROLLMENT_BYTES, MAX_TOKEN_BYTES, TokenType};

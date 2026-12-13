@@ -40,13 +40,33 @@ const DIGEST: &str =
 mod support {
   use super::*;
 
-  pub(super) fn vectors() -> &'static Value {
-    static PARSED: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| serde_json::from_str(VECTORS).unwrap());
-    &PARSED
+  /// One top-level member of the vector file, parsed on first use and kept for the process. Each
+  /// test parses only the members it reads: serde_json takes tens of seconds over all 157 KB under
+  /// Miri. The file is written with two-space indentation, so a top-level member is the text from
+  /// its `\n  "name": ` line to the next line that starts a top-level member.
+  pub(super) fn vector(name: &str) -> &'static Value {
+    static PARSED: std::sync::Mutex<Vec<(String, &'static Value)>> = std::sync::Mutex::new(Vec::new());
+    let mut parsed = PARSED.lock().unwrap();
+    if let Some((_, value)) = parsed.iter().find(|(parsed, _)| parsed == name) {
+      return value;
+    }
+    let (_, rest) = VECTORS.split_once(&format!("\n  \"{name}\": ")).unwrap();
+    let text = rest
+      .split_once("\n  \"")
+      .map_or_else(|| rest.rsplit_once("\n}").unwrap().0, |(member, _)| member);
+    let value: &'static Value = Box::leak(Box::new(
+      serde_json::from_str(text.trim_end().trim_end_matches(',')).unwrap(),
+    ));
+    parsed.push((name.to_owned(), value));
+    value
   }
 
   pub(super) fn text(pointer: &str) -> &'static str {
-    vectors().pointer(pointer).and_then(Value::as_str).unwrap()
+    let (name, rest) = pointer.trim_start_matches('/').split_once('/').unwrap();
+    vector(name)
+      .pointer(&format!("/{rest}"))
+      .and_then(Value::as_str)
+      .unwrap()
   }
 
   pub(super) fn bytes(pointer: &str) -> Vec<u8> {
@@ -91,8 +111,8 @@ mod support {
   }
 
   pub(super) fn roots() -> RootKeys {
-    let es384 = vectors()["server_key_set"]["root_keys"]["es384"].to_string();
-    let ml_dsa = vectors()["server_key_set"]["root_keys"]["ml_dsa_87"].to_string();
+    let es384 = vector("server_key_set")["root_keys"]["es384"].to_string();
+    let ml_dsa = vector("server_key_set")["root_keys"]["ml_dsa_87"].to_string();
     RootKeys::new([
       RootKey::Es384(keris_core::EcPublicJwk::from_json(es384.as_bytes()).unwrap()),
       RootKey::MlDsa87(keris_core::MlDsa87PublicJwk::from_json(ml_dsa.as_bytes()).unwrap()),
@@ -114,13 +134,13 @@ mod support {
     let (ec, pq) = root_keys();
     let payload = base64url::encode(set.to_json().as_bytes());
     let es384_root = RootKey::es384(
-      keris_core::EcPublicJwk::from_json(vectors()["server_key_set"]["root_keys"]["es384"].to_string().as_bytes())
+      keris_core::EcPublicJwk::from_json(vector("server_key_set")["root_keys"]["es384"].to_string().as_bytes())
         .unwrap(),
     )
     .unwrap();
     let ml_dsa_root = RootKey::MlDsa87(
       keris_core::MlDsa87PublicJwk::from_json(
-        vectors()["server_key_set"]["root_keys"]["ml_dsa_87"]
+        vector("server_key_set")["root_keys"]["ml_dsa_87"]
           .to_string()
           .as_bytes(),
       )
@@ -145,7 +165,7 @@ mod support {
   pub(super) fn mint(kid: &str, edit: impl FnOnce(&mut AccessTokenClaims)) -> String {
     use p384::ecdsa::signature::Signer as _;
     let mut claims = AccessTokenClaims::from_json(
-      vectors()["token_exchange"]["access_token"]["payload"]
+      vector("token_exchange")["access_token"]["payload"]
         .to_string()
         .as_bytes(),
     )
@@ -270,7 +290,7 @@ use support::*;
 
 #[test]
 fn the_vector_base_is_rebuilt_exactly() {
-  let request = &vectors()["token_exchange"]["request"];
+  let request = &vector("token_exchange")["request"];
   let field = |name: &str| request[name].as_str().unwrap();
   let lines = [
     ("Authorization", field("authorization")),
@@ -338,7 +358,7 @@ mod signed {
     ignore = "ES384 and ML-DSA under Miri take minutes per operation; cryptographic backends are tested natively and on WASM"
   )]
   fn the_vector_request_verifies_with_every_backend() {
-    let request = &vectors()["token_exchange"]["request"];
+    let request = &vector("token_exchange")["request"];
     let field = |name: &str| request[name].as_str().unwrap();
     let headers = Headers::unsigned(access_token(), true)
       .with("Signature-Input", field("signature_input"))
