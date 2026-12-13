@@ -28,52 +28,16 @@ fn no_arguments_is_a_usage_error() {
 }
 
 #[test]
-fn verify_rejects_a_badly_framed_token() {
-  let output = keris()
-    .args(["verify", "not-a-token"])
-    .assert()
-    .code(1)
-    .get_output()
-    .stderr
-    .clone();
-  assert!(String::from_utf8(output).unwrap().contains("three segments"));
-}
-
-#[test]
-fn verify_reads_standard_input_and_never_reports_success_yet() {
-  let output = keris()
-    .arg("verify")
-    .write_stdin("a.b.c\n")
-    .assert()
-    .code(1)
-    .get_output()
-    .stderr
-    .clone();
-  assert!(String::from_utf8(output).unwrap().contains("not implemented"));
-}
-
-#[test]
-fn mint_is_not_implemented() {
-  keris().arg("mint").assert().code(1);
-}
-
-#[test]
-fn issue_rejects_bad_framing_and_never_reports_success_yet() {
-  let output = keris()
-    .args(["issue", "a.b"])
-    .assert()
-    .code(1)
-    .get_output()
-    .stderr
-    .clone();
-  assert!(String::from_utf8(output).unwrap().contains("three segments"));
-  let output = keris()
-    .arg("issue")
+fn verify_refuses_malformed_input() {
+  keris()
+    .args(["verify", "--aud", "https://example.com"])
     .write_stdin("a.b.c")
     .assert()
-    .code(1)
-    .get_output()
-    .stderr
-    .clone();
-  assert!(String::from_utf8(output).unwrap().contains("not implemented"));
+    .code(1);
+}
+#[test]
+fn issue_and_mint_require_a_subcommand() {
+  for cmd in ["issue", "mint", "keys"] {
+    keris().arg(cmd).assert().code(2);
+  }
 }

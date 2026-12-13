@@ -788,9 +788,15 @@ name = "keris_cli"
 version = "0.1.0"
 dependencies = [
  "assert_cmd",
+ "base64ct",
+ "getrandom",
+ "keris_core",
  "keris_issuer",
+ "keris_minter",
  "keris_verifier",
+ "serde_json",
  "usage-rs",
+ "zeroize",
 ]
 
 [[package]]
