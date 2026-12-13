@@ -64,6 +64,37 @@ Use `keris mint request` to sign the resource request. Supply its signature head
 the signed key set, its trusted roots, and the enrollment pin to `keris verify`.
 Pass `--jti-store` to record single-use tokens and reject replays across invocations.
 
+## Release downloads
+
+Each [GitHub Release](https://github.com/elide-dev/keris/releases) includes five archives.
+
+| Archive suffix | Contents |
+| --- | --- |
+| `linux-amd64`, `macos-arm64` | Native `keris` CLI. Extract the archive and run `./keris --version`. |
+| `wasm32-unknown-unknown`, `wasm32-wasip1` | Rust libraries for the target, with their compiled dependencies. The release bundles are built for use with a Linux AMD64 compiler host. Match the compiler recorded in `rustc-version.txt`, install the named Rust target, and pass the bundle and its `deps/` directory as dependency search paths to rustc. See [the link check](tools/release-consumer.rs). |
+| `wasm-js` | ES module, WebAssembly binary, and TypeScript declarations for browsers and JS runtimes with WebAssembly. |
+
+The JavaScript module exports `classifyToken(scheme, token)` for unverified routing and `verifySshBearer` for plain SSH bearer authentication.
+Load the module once and pass account data from a trusted lookup:
+
+```js
+import init, { verifySshBearer } from './keris.js';
+
+await init();
+const subject = verifySshBearer(token, expectedAudience, BigInt(Math.floor(Date.now() / 1000)),
+  account.subject, account.login, account.authorizedKeys);
+```
+
+In Node, pass the bytes to `init({ module_or_path: bytes })`. Verification throws on failure.
+
+The shared build-infra releaser opens a version PR from conventional commits on `main`.
+Merging that PR creates a signed tag and draft release. CI builds from the tagged commit, tests each archive,
+then signs the archives and `SHA256SUMS` with OpenPGP and Sigstore before publishing the draft.
+To resume an interrupted upload, dispatch the **Release** workflow on `main` with the existing tag.
+Verify a downloaded archive against the signed checksum file with `sha256sum --check --ignore-missing SHA256SUMS`.
+Use a trusted Elide public key for the detached signature, or check the Sigstore bundle against the
+[pinned shared signing workflow](https://github.com/elide-dev/build-infra/blob/b92090c2407487ab5571c1bf8a6e4993fa4efb12/actions/release-please/README.md).
+
 ## Development
 
 Rust, its components and its WASM targets are pinned in `rust-toolchain.toml`. [mise](https://mise.jdx.dev) reads that file and pins every other tool in `mise.toml` and `mise.lock`. CI runs the same tasks.
