@@ -104,7 +104,13 @@ fn required<'a, T: ?Sized>(value: Option<&'a T>, flag: &str, what: &str) -> CliR
   value.ok_or_else(|| CliError::Usage(format!("{what} needs {flag}")))
 }
 
-fn verify_ssh(args: &Verify, token: &str, context: &Context<'_>, mut replay: Replay<'_, '_>, output: &mut Value) -> CliResult {
+fn verify_ssh(
+  args: &Verify,
+  token: &str,
+  context: &Context<'_>,
+  mut replay: Replay<'_, '_>,
+  output: &mut Value,
+) -> CliResult {
   let account = Account::read(required(args.account.as_deref(), "--account", "an SSH token")?)?;
   let ssh_account = SshAccount {
     sub: account.sub,
@@ -147,7 +153,11 @@ fn verify_enrollment(
   mut replay: Replay<'_, '_>,
   output: &mut Value,
 ) -> CliResult {
-  let account = Account::read(required(args.account.as_deref(), "--account", "an enrollment statement")?)?;
+  let account = Account::read(required(
+    args.account.as_deref(),
+    "--account",
+    "an enrollment statement",
+  )?)?;
   let statement = EnrollmentStatement::parse(token).map_err(CliError::rejected)?;
   let pin = args.pin.as_deref().map(Pin::read).transpose()?;
   let unconsumed = match &pin {
@@ -192,7 +202,13 @@ fn verify_enrollment(
   Ok(())
 }
 
-fn verify_device(args: &Verify, token: &str, context: &Context<'_>, mut replay: Replay<'_, '_>, output: &mut Value) -> CliResult {
+fn verify_device(
+  args: &Verify,
+  token: &str,
+  context: &Context<'_>,
+  mut replay: Replay<'_, '_>,
+  output: &mut Value,
+) -> CliResult {
   let pin = Pin::read(required(args.pin.as_deref(), "--pin", "a device token")?)?;
   let unconsumed = DeviceToken::parse(token)
     .and_then(|token| token.verify(&pin.device_pin(), context))
@@ -231,18 +247,30 @@ fn open_epy(
   let outer = verified
     .outer_token()
     .ok_or_else(|| CliError::rejected(VerifyError::UnknownKey))?;
-  let plaintext = SealedPayload::parse(epy)
-    .and_then(|sealed| {
-      sealed.open(outer, &server, PskEntry {
+  let sealed = SealedPayload::parse(epy).map_err(CliError::rejected)?;
+  if pin.psk_id.as_deref() != Some(sealed.psk_id()) {
+    return Err(CliError::rejected(VerifyError::UnknownKey));
+  }
+  let plaintext = sealed
+    .open(
+      outer,
+      &server,
+      PskEntry {
         secret,
         enrollment_kid: &pin.dk,
-      })
-    })
+      },
+    )
     .map_err(CliError::rejected)?;
   serde_json::from_str(&plaintext).map_err(|error| CliError::input("epy claims", error))
 }
 
-fn verify_sudo(args: &Verify, token: &str, context: &Context<'_>, mut replay: Replay<'_, '_>, output: &mut Value) -> CliResult {
+fn verify_sudo(
+  args: &Verify,
+  token: &str,
+  context: &Context<'_>,
+  mut replay: Replay<'_, '_>,
+  output: &mut Value,
+) -> CliResult {
   let pin = Pin::read(required(args.pin.as_deref(), "--pin", "a sudo token")?)?;
   let body = read_body(args.body.as_deref())?;
   let headers = inputs::headers(&args.header)?;
@@ -315,8 +343,14 @@ mod tests {
   #[test]
   fn the_type_comes_from_the_header() {
     let token = |header: &str| format!("{}.e30.c2ln", base64url::encode(header.as_bytes()));
-    assert_eq!(token_type(&token(r#"{"typ":"at+jwt"}"#)).unwrap(), TokenType::AccessToken);
-    assert!(matches!(token_type(&token(r#"{"typ":"jwt"}"#)), Err(CliError::Rejected(_))));
+    assert_eq!(
+      token_type(&token(r#"{"typ":"at+jwt"}"#)).unwrap(),
+      TokenType::AccessToken
+    );
+    assert!(matches!(
+      token_type(&token(r#"{"typ":"jwt"}"#)),
+      Err(CliError::Rejected(_))
+    ));
     assert!(matches!(token_type("@.@.@"), Err(CliError::Rejected(_))));
   }
 }

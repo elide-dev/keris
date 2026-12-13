@@ -6,8 +6,7 @@
 //! - `test:<file>` names a key held in a file, from keris_minter's software keys. Only a build
 //!   with the `insecure-test-keys` feature accepts it, and every run that uses one says so on
 //!   standard error: the specification forbids enrolling software keys (section "Key storage").
-//! - `se:<dir>` names a Secure Enclave key. It is parsed, but this build has no Secure Enclave
-//!   backend and says so.
+//! - `se:<file>` names a file holding Secure Enclave-wrapped key handles on macOS.
 //!
 //! Server-side keys (the issuer's signing key, the key set roots, the `epy` encryption key) are
 //! software keys in files, as keris_issuer's `software-signer` feature provides them; a real
@@ -34,7 +33,7 @@ use crate::files::{self, Access};
 pub(crate) enum KeyRef {
   /// `test:<file>`: a software key in a file, for tests only.
   Test(PathBuf),
-  /// `se:<dir>`: a Secure Enclave key.
+  /// `se:<file>`: a Secure Enclave key.
   SecureEnclave(PathBuf),
 }
 
@@ -54,7 +53,7 @@ impl FromStr for KeyRef {
     } else if let Some(rest) = text.strip_prefix("se:") {
       nonempty(rest).map(Self::SecureEnclave)
     } else {
-      Err(format!("`{text}`: expected `test:<file>` or `se:<dir>`"))
+      Err(format!("`{text}`: expected `test:<file>` or `se:<file>`"))
     }
   }
 }
@@ -86,6 +85,9 @@ impl fmt::Debug for CompositeKey {
 pub(crate) fn composite_key(key: &KeyRef, role: KeyRole) -> CliResult<CompositeKey> {
   match key {
     KeyRef::Test(path) => test_keys::composite(path, role),
+    #[cfg(target_os = "macos")]
+    KeyRef::SecureEnclave(path) => crate::enclave::composite(path, role),
+    #[cfg(not(target_os = "macos"))]
     KeyRef::SecureEnclave(_) => Err(no_secure_enclave()),
   }
 }
@@ -94,12 +96,40 @@ pub(crate) fn composite_key(key: &KeyRef, role: KeyRole) -> CliResult<CompositeK
 pub(crate) fn es256_key(key: &KeyRef) -> CliResult<Box<dyn Es256Signer>> {
   match key {
     KeyRef::Test(path) => test_keys::p256(path),
+    #[cfg(target_os = "macos")]
+    KeyRef::SecureEnclave(path) => crate::enclave::p256(path),
+    #[cfg(not(target_os = "macos"))]
     KeyRef::SecureEnclave(_) => Err(no_secure_enclave()),
   }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn no_secure_enclave() -> CliError {
   CliError::Usage("`se:` keys: not built with secure-enclave".to_owned())
+}
+
+pub(crate) fn seal_enrollment(key: &KeyRef, out: &Path) -> CliResult {
+  #[cfg(target_os = "macos")]
+  if let KeyRef::SecureEnclave(path) = key {
+    let input = Zeroizing::new(files::arg_or_stdin(None, "enrollment response")?);
+    let sealed = crate::enclave::seal(path, input.as_bytes())?;
+    return files::write_atomic(out, sealed.to_string().as_bytes(), Access::OwnerOnly, true);
+  }
+  let _ = (key, out);
+  Err(CliError::Usage(
+    "seal-enrollment requires a macOS Secure Enclave device key".into(),
+  ))
+}
+pub(crate) fn enrollment(key: &KeyRef, path: &Path) -> CliResult<keris_core::EnrollmentResponse> {
+  let data = files::read_secret_json(path)?;
+  let bytes = match key {
+    KeyRef::Test(_) => Zeroizing::new(data.to_string().into_bytes()),
+    #[cfg(target_os = "macos")]
+    KeyRef::SecureEnclave(key) => crate::enclave::open(key, &data)?,
+    #[cfg(not(target_os = "macos"))]
+    KeyRef::SecureEnclave(_) => return Err(no_secure_enclave()),
+  };
+  keris_core::EnrollmentResponse::from_json(&bytes).map_err(CliError::rejected)
 }
 
 /// What `keris keys create` makes.
@@ -155,6 +185,9 @@ pub(crate) fn create(role: Role, backend: &str, out: &Path, kid: Option<&str>) -
   let (file, public) = match role {
     Role::Device | Role::Sudo | Role::Dpop => match backend {
       "test" => test_keys::create(role, out)?,
+      #[cfg(target_os = "macos")]
+      "se" => crate::enclave::create(role)?,
+      #[cfg(not(target_os = "macos"))]
       "se" => return Err(no_secure_enclave()),
       other => return Err(CliError::Usage(format!("--backend `{other}`: expected test or se"))),
     },
@@ -206,7 +239,9 @@ fn random_p384_scalar() -> CliResult<Zeroizing<[u8; P384_PRIVATE_KEY_LEN]>> {
       return Ok(d);
     }
   }
-  Err(CliError::Input("operating system randomness: no valid P-384 scalar".to_owned()))
+  Err(CliError::Input(
+    "operating system randomness: no valid P-384 scalar".to_owned(),
+  ))
 }
 
 /// The public point of the P-384 private scalar `d`. keris_issuer computes it for an `ES384`
@@ -222,7 +257,6 @@ fn root_json(root: &RootKey) -> CliResult<Value> {
   let jwk = match root {
     RootKey::Es384(jwk) => jwk.to_json(),
     RootKey::MlDsa87(jwk) => jwk.to_json(),
-    _ => return Err(key_error("unknown root algorithm")),
   };
   Ok(json!({ "kid": root.kid(), "jwk": json_of(&jwk)? }))
 }
@@ -240,7 +274,10 @@ fn key_error(error: impl fmt::Display) -> CliError {
 fn key_file(path: &Path, kind: &str) -> CliResult<Value> {
   let value = files::read_secret_json(path)?;
   if value.get("keris_key").and_then(Value::as_str) != Some(kind) {
-    return Err(CliError::Input(format!("{}: not a keris {kind} key file", path.display())));
+    return Err(CliError::Input(format!(
+      "{}: not a keris {kind} key file",
+      path.display()
+    )));
   }
   Ok(value)
 }
@@ -276,12 +313,15 @@ pub(crate) fn root_key(path: &Path) -> CliResult<SoftwareRootKey> {
   let file = files::read_secret_json(path)?;
   match file.get("keris_key").and_then(Value::as_str) {
     Some("root-es384") => {
-      SoftwareRootKey::es384(&secret_member::<P384_PRIVATE_KEY_LEN>(&file, path, "d")?).map_err(key_error)
+      SoftwareRootKey::es384(&*secret_member::<P384_PRIVATE_KEY_LEN>(&file, path, "d")?).map_err(key_error)
     }
     Some("root-ml-dsa-87") => {
-      SoftwareRootKey::ml_dsa_87(&secret_member::<ML_DSA_SEED_LEN>(&file, path, "seed")?).map_err(key_error)
+      SoftwareRootKey::ml_dsa_87(&*secret_member::<ML_DSA_SEED_LEN>(&file, path, "seed")?).map_err(key_error)
     }
-    _ => Err(CliError::Input(format!("{}: not a keris root key file", path.display()))),
+    _ => Err(CliError::Input(format!(
+      "{}: not a keris root key file",
+      path.display()
+    ))),
   }
 }
 
@@ -379,7 +419,11 @@ mod test_keys {
         Ok((file, json!({ "jkt": jwk.jkt(), "jwk": json_of(&jwk.to_json())? })))
       }
       _ => {
-        let key_role = if role == Role::Device { KeyRole::Device } else { KeyRole::Sudo };
+        let key_role = if role == Role::Device {
+          KeyRole::Device
+        } else {
+          KeyRole::Sudo
+        };
         let ec = Zeroizing::new(files::random::<32>()?);
         let pq = Zeroizing::new(files::random::<32>()?);
         let key = SoftwareCompositeKey::from_seeds(key_role, &ec, &pq).map_err(key_error)?;
@@ -440,6 +484,7 @@ mod tests {
   }
 
   #[test]
+  #[cfg(not(target_os = "macos"))]
   fn secure_enclave_keys_are_not_built() {
     let error = composite_key(&KeyRef::SecureEnclave(PathBuf::from("k")), KeyRole::Device).unwrap_err();
     assert!(matches!(error, CliError::Usage(message) if message.contains("secure-enclave")));

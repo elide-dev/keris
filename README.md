@@ -23,7 +23,46 @@ Developer authentication for Elide Cloud: tokens signed with a developer's SSH k
 
 Every library crate builds for `wasm32-unknown-unknown`, the target of browsers and Cloudflare Workers, and CI keeps it so.
 
-`keris_core` is complete for the Core, Extended and Full token formats, and every committed vector decodes through it and re-encodes byte for byte. `keris_minter` mints every client-side token (SSH token, enrollment statement, device token, sudo token, DPoP proof); with its test keys it reproduces the Ed25519-signed vectors byte for byte, and it seals `epy` byte for byte as the independent HPKE implementation in `vectors/gen_vectors.py` does. `keris_verifier` verifies SSH tokens of all seven key types, enrollment statements with their possession proof, device tokens and sudo tokens of both forms against every committed vector, with both ML-DSA backends, checks the DPoP and mTLS bindings, opens `epy`, verifies the signed server key set against its root keys, and verifies access tokens with the RFC 9421 request signature that accompanies them; `keris_minter` signs that request. `keris_issuer` accepts enrollments and renewals, writing the specification's example enrollment response byte for byte, and assembles the signed key set, rebuilding the committed one byte for byte from its signatures. It writes the RFC 8414 metadata, and exchanges sudo tokens for access tokens for the resource server each sudo token was approved for, building the committed access token's signing input byte for byte; `keris_verifier` accepts what it issues, and `keris_minter` writes the exchange request from the sudo token itself. The CLI does not exist yet.
+`keris_core` is complete for the Core, Extended and Full token formats, and every committed vector decodes through it and re-encodes byte for byte. `keris_minter` mints every client-side token (SSH token, enrollment statement, device token, sudo token, DPoP proof); with its test keys it reproduces the Ed25519-signed vectors byte for byte, and it seals `epy` byte for byte as the independent HPKE implementation in `vectors/gen_vectors.py` does. `keris_verifier` verifies SSH tokens of all seven key types, enrollment statements with their possession proof, device tokens and sudo tokens of both forms against every committed vector, with both ML-DSA backends, checks the DPoP and mTLS bindings, opens `epy`, verifies the signed server key set against its root keys, and verifies access tokens with the RFC 9421 request signature that accompanies them; `keris_minter` signs that request. `keris_issuer` accepts enrollments and renewals, writing the specification's example enrollment response byte for byte, and assembles the signed key set, rebuilding the committed one byte for byte from its signatures. It writes the RFC 8414 metadata, and exchanges sudo tokens for access tokens for the resource server each sudo token was approved for, building the committed access token's signing input byte for byte; `keris_verifier` accepts what it issues, and `keris_minter` writes the exchange request from the sudo token itself. The CLI exposes these operations through local files.
+
+## CLI
+
+Build with `cargo build -p keris_cli --release`. The binary is `target/release/keris`.
+Run `keris mint --help`, `keris verify --help`, or `keris issue --help` for arguments and input formats.
+
+On macOS 26 with a Secure Enclave and the macOS 26 Swift toolchain installed:
+
+```sh
+keris keys create --role device --out device.key
+keris keys create --role sudo --out sudo.key
+keris mint enroll --device-key se:device.key --sudo-key se:sudo.key \
+  --ssh-key ~/.ssh/id_ed25519 --sub github:171284 --login sgammon \
+  --platform macos --device-name laptop --aud https://auth.elide.cloud/enroll
+```
+
+Enrollment prints a signed statement and its device possession proof. Pass the statement on stdin to
+`keris issue enroll` and the proof in `--device-token`. Reuse the same `--jti-store` for an issuer.
+Keep its adjacent pin index in place. Renewal switches the active device and sudo keys together.
+The local issuer writes secrets to owner-only files on Unix and inherits directory ACLs on Windows.
+Its files simulate server storage. A deployed issuer supplies its own pin store and KMS through the library.
+
+For encrypted claims, pipe the enrollment response to
+`keris keys seal-enrollment --key se:device.key --out enrollment.sealed`. Pass the sealed file to
+`keris mint device --enrollment` with `--epy` and `--server-key`. A sudo signature requires user presence.
+Software client keys require an explicit test build with `--features insecure-test-keys` and `--backend test`.
+
+For token exchange, pipe `keris mint sudo --exchange` to `keris mint exchange`, then to
+`keris issue exchange`. The policy file binds the allowed scopes to one account and resource:
+
+```json
+{"resource":"https://admin.elide.cloud","sub":"github:171284","resource_scopes":["admin:cache.purge"],"account_scopes":["admin:cache.purge"]}
+```
+
+Publish the issuer's signing key with `keris issue key-set`. For offline signing, use the same
+`--now`, lifetime, keys and root order in both steps and base64url-decode each signing input before signing.
+Use `keris mint request` to sign the resource request. Supply its signature headers, the issuer,
+the signed key set, its trusted roots, and the enrollment pin to `keris verify`.
+Pass `--jti-store` to record single-use tokens and reject replays across invocations.
 
 ## Development
 

@@ -25,9 +25,12 @@ pub(crate) fn arg_or_stdin(value: Option<String>, what: &str) -> CliResult<Strin
     None => {
       let mut input = String::new();
       io::stdin()
-        .take(MAX_INPUT_BYTES)
+        .take(MAX_INPUT_BYTES + 1)
         .read_to_string(&mut input)
         .map_err(|error| CliError::input(&format!("{what} on standard input"), error))?;
+      if input.len() as u64 > MAX_INPUT_BYTES {
+        return Err(CliError::Input(format!("{what}: input too large")));
+      }
       input
     }
   };
@@ -43,9 +46,12 @@ pub(crate) fn read_bytes(path: &Path) -> CliResult<Vec<u8>> {
   let file = fs::File::open(path).map_err(|error| CliError::input(&path.display().to_string(), error))?;
   let mut bytes = Vec::new();
   file
-    .take(MAX_INPUT_BYTES)
+    .take(MAX_INPUT_BYTES + 1)
     .read_to_end(&mut bytes)
     .map_err(|error| CliError::input(&path.display().to_string(), error))?;
+  if bytes.len() as u64 > MAX_INPUT_BYTES {
+    return Err(CliError::Input(format!("{}: input too large", path.display())));
+  }
   Ok(bytes)
 }
 
@@ -66,12 +72,6 @@ pub(crate) fn read_json(path: &Path) -> CliResult<serde_json::Value> {
 pub(crate) fn read_secret_json(path: &Path) -> CliResult<serde_json::Value> {
   check_owner_only(path)?;
   read_json(path)
-}
-
-/// A secret file's text, refused as [`read_secret_json`] refuses.
-pub(crate) fn read_secret_text(path: &Path) -> CliResult<String> {
-  check_owner_only(path)?;
-  read_text(path)
 }
 
 #[cfg(unix)]
@@ -124,6 +124,21 @@ pub(crate) fn write_atomic(path: &Path, contents: &[u8], access: Access, create_
     let _ = fs::remove_file(&temporary);
     CliError::input(&shown, error)
   })
+}
+
+/// Locks a stable sidecar since atomic replacement changes the data file's inode.
+pub(crate) fn lock(path: &Path) -> CliResult<fs::File> {
+  let mut name = path.as_os_str().to_owned();
+  name.push(".lock");
+  let file = fs::OpenOptions::new()
+    .read(true)
+    .write(true)
+    .create(true)
+    .truncate(false)
+    .open(name)
+    .map_err(|e| CliError::input("lock file", e))?;
+  file.lock().map_err(|e| CliError::input("lock file", e))?;
+  Ok(file)
 }
 
 fn temporary_path(path: &Path) -> CliResult<PathBuf> {

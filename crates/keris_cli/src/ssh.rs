@@ -59,7 +59,10 @@ pub(crate) fn sign(ssh_keygen: &str, key: &Path, unsigned: UnsignedSshToken) -> 
     .map_err(|error| CliError::input(ssh_keygen, error))?;
   written?;
   if !output.status.success() {
-    return Err(CliError::Input(format!("{ssh_keygen} -Y sign failed: {}", output.status)));
+    return Err(CliError::Input(format!(
+      "{ssh_keygen} -Y sign failed: {}",
+      output.status
+    )));
   }
   let armored = String::from_utf8(output.stdout).map_err(|error| CliError::input(ssh_keygen, error))?;
   let sshsig = dearmor(&armored)?;
@@ -87,7 +90,10 @@ mod tests {
   #[test]
   fn public_key_path_adds_pub_once() {
     assert_eq!(public_key_path(Path::new("id_ed25519")), Path::new("id_ed25519.pub"));
-    assert_eq!(public_key_path(Path::new("id_ed25519.pub")), Path::new("id_ed25519.pub"));
+    assert_eq!(
+      public_key_path(Path::new("id_ed25519.pub")),
+      Path::new("id_ed25519.pub")
+    );
   }
 
   #[test]

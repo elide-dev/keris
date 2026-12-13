@@ -4,9 +4,7 @@
 //! A JSON file, `{"entries":[{"typ":…,"jti":…,"until":…}]}`, rewritten atomically and owner-only
 //! on each insert. Entries whose `until` has passed are dropped as the file is rewritten.
 //!
-//! The file is not locked: two `keris` processes recording into the same file at the same moment
-//! can each see the other's `jti` as fresh. A server needs an atomic insert-if-absent; this
-//! record serves one operator's scripted runs.
+//! Writers hold the same sidecar lock across reading and replacing the record.
 
 use std::path::Path;
 
@@ -65,14 +63,13 @@ impl<'a> JtiStore<'a> {
   /// first, so a `jti` whose record expired counts as fresh, as the specification allows: the
   /// token it came from can no longer verify.
   pub(crate) fn insert_all(&mut self, now: u64, keys: &[(TokenType, &str, u64)]) -> CliResult<Vec<bool>> {
+    let _lock = files::lock(self.path)?;
+    *self = Self::open(self.path)?;
     self.entries.retain(|entry| entry.until >= now);
     let mut fresh = Vec::with_capacity(keys.len());
     for &(typ, jti, until) in keys {
       let typ = typ.to_string();
-      let seen = self
-        .entries
-        .iter()
-        .any(|entry| entry.typ == typ && entry.jti == jti);
+      let seen = self.entries.iter().any(|entry| entry.typ == typ && entry.jti == jti);
       if !seen {
         self.entries.push(Entry {
           typ,

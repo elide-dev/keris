@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use keris_core::claims::{DeviceInfo, EnrollmentKeys, Platform};
-use keris_core::{ContentDigest, EcPublicJwk, KeyRole, Subject, base64url};
+use keris_core::{ContentDigest, EcPublicJwk, KeyRole, Subject};
 use keris_minter::{
   DeviceTokenBuilder, DpopJti, DpopProofBuilder, EnrollmentBuilder, EphemeralKeyMaterial, EpySealer, Jti, MintError,
   RequestSignatureBuilder, ServerEncryptionKey, SshTokenBuilder, SudoTokenBuilder, exchange_request_body,
@@ -98,9 +98,7 @@ fn enroll(args: &MintEnroll) -> CliResult<Value> {
   let builder = EnrollmentBuilder::new(sub, &args.login, &args.aud, now, jti()?, device, keys);
   let statement = match (&args.ssh_key, &args.current_key) {
     (Some(ssh_key), None) => {
-      let unsigned = builder
-        .build_ssh(&ssh::public_key(ssh_key)?)
-        .map_err(mint_error)?;
+      let unsigned = builder.build_ssh(&ssh::public_key(ssh_key)?).map_err(mint_error)?;
       ssh::sign(&args.ssh_keygen, ssh_key, unsigned)?
     }
     (None, Some(current)) => {
@@ -152,8 +150,17 @@ fn device(args: &MintDevice) -> CliResult<String> {
     Some(claims_path) => {
       let usage = |flag: &str| CliError::Usage(format!("--epy needs {flag}"));
       let claims = files::read_text(claims_path)?;
-      let enrollment = files::read_secret_json(args.enrollment.as_deref().ok_or_else(|| usage("--enrollment"))?)?;
-      let (psk_id, secret) = device_secret(&enrollment)?;
+      let enrollment = keys::enrollment(
+        &args.key,
+        args.enrollment.as_deref().ok_or_else(|| usage("--enrollment"))?,
+      )?;
+      enrollment
+        .check(&subject(&args.sub)?, &kid, &enrollment.sk, now)
+        .map_err(CliError::rejected)?;
+      let (psk_id, secret) = enrollment
+        .into_secret()
+        .ok_or_else(|| CliError::Input("enrollment has no device secret".into()))?
+        .into_parts();
       let server_path = args.server_key.as_deref().ok_or_else(|| usage("--server-key"))?;
       let server = server_encryption_key(server_path)?;
       let sealer = EpySealer::new(&server, psk_id, &secret, &claims).map_err(mint_error)?;
@@ -163,16 +170,6 @@ fn device(args: &MintDevice) -> CliResult<String> {
     }
   };
   sign_composite(&key, unsigned)
-}
-
-/// The `psk_id` and device secret of an enrollment response.
-fn device_secret(response: &Value) -> CliResult<(String, keris_core::DeviceSecret)> {
-  let bad = || CliError::Input("enrollment response: no device secret".to_owned());
-  let psk_id = response.get("psk_id").and_then(Value::as_str).ok_or_else(bad)?;
-  let psk = response.get("psk").and_then(Value::as_str).ok_or_else(bad)?;
-  let bytes = zeroize::Zeroizing::new(base64url::decode(psk).map_err(|_| bad())?);
-  let secret = keris_core::DeviceSecret::from_slice(&bytes).map_err(|_| bad())?;
-  Ok((psk_id.to_owned(), secret))
 }
 
 /// The server encryption key: `keris keys create --role encryption` output, `{"kid","jwk"}`.
@@ -222,9 +219,7 @@ fn sudo(args: &MintSudo) -> CliResult<String> {
   if let Some(der) = certificate_der(args.client_cert.as_deref())? {
     builder = builder.mtls_bound(&der);
   }
-  let unsigned = builder
-    .build(key.signer.alg(), key.signer.kid())
-    .map_err(mint_error)?;
+  let unsigned = builder.build(key.signer.alg(), key.signer.kid()).map_err(mint_error)?;
   sign_composite(&key, unsigned)
 }
 
@@ -251,6 +246,13 @@ fn request(args: MintRequest) -> CliResult<Value> {
   let authorization = format!("Bearer {token}");
   let content_digest = body.as_deref().map(|body| ContentDigest::of(body).to_string());
   let mut headers = inputs::headers(&args.header)?;
+  let mut builder = RequestSignatureBuilder::new(now);
+  for (name, _) in &headers {
+    if name == "authorization" || name == "content-digest" || name.starts_with('@') {
+      return Err(CliError::Usage(format!("the request builder supplies {name}")));
+    }
+    builder = builder.cover_header(name);
+  }
   headers.push(("authorization".to_owned(), authorization.clone()));
   if let Some(digest) = &content_digest {
     headers.push(("content-digest".to_owned(), digest.clone()));
@@ -264,7 +266,6 @@ fn request(args: MintRequest) -> CliResult<Value> {
     target_uri: &args.uri,
     headers: &header_refs,
   };
-  let mut builder = RequestSignatureBuilder::new(now);
   if let Some(nonce) = &args.nonce {
     builder = builder.nonce(nonce);
   }

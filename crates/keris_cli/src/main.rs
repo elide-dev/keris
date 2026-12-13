@@ -6,6 +6,8 @@
 //! (the check that failed is named on standard error), 2 for a usage error, 3 when a file or
 //! standard input could not be read or written or does not hold what it should.
 
+#[cfg(target_os = "macos")]
+mod enclave;
 mod error;
 mod files;
 mod inputs;
@@ -65,7 +67,7 @@ pub(crate) struct Verify {
   /// The authorization scheme the token arrived under: Bearer or DPoP
   #[usage(long, default = "Bearer")]
   scheme: String,
-  /// The GitHub account, as JSON: {"sub": "github:<id>", "login": …, "keys": [authorized_keys lines]}
+  /// The GitHub account JSON with sub, login and an array of authorized_keys lines named keys
   #[usage(long)]
   account: Option<PathBuf>,
   /// The pin record `keris issue enroll` wrote
@@ -142,7 +144,7 @@ pub(crate) struct MintSsh {
   /// The SSH key: a private key file (its `.pub` beside it), or a public key held by ssh-agent
   #[usage(long)]
   ssh_key: PathBuf,
-  /// The subject, github:<id>
+  /// The subject, `github:<id>`
   #[usage(long)]
   sub: String,
   /// The GitHub login
@@ -157,7 +159,7 @@ pub(crate) struct MintSsh {
   /// The lifetime in seconds
   #[usage(long)]
   lifetime: Option<u64>,
-  /// Bind the token to this DPoP key (`test:<file>`)
+  /// Bind the token to this DPoP key (`se:<file>` or `test:<file>`)
   #[usage(long)]
   dpop_key: Option<KeyRef>,
   /// Bind the token to this client certificate, DER or PEM
@@ -186,7 +188,7 @@ pub(crate) struct MintEnroll {
   /// For a renewal: the current device key, which signs the statement
   #[usage(long)]
   current_key: Option<KeyRef>,
-  /// The subject, github:<id>
+  /// The subject, `github:<id>`
   #[usage(long)]
   sub: String,
   /// The GitHub login
@@ -215,7 +217,7 @@ pub(crate) struct MintDevice {
   /// The device key
   #[usage(long)]
   key: KeyRef,
-  /// The subject, github:<id>
+  /// The subject, `github:<id>`
   #[usage(long)]
   sub: String,
   /// The audience: the resource server's origin
@@ -236,7 +238,7 @@ pub(crate) struct MintDevice {
   /// A file holding private claims, a JSON object, to seal into `epy`
   #[usage(long)]
   epy: Option<PathBuf>,
-  /// For `--epy`: the enrollment response file, which holds the device secret
+  /// For `--epy`: the sealed enrollment file (or the enrollment response with a test key)
   #[usage(long)]
   enrollment: Option<PathBuf>,
   /// For `--epy`: the server's encryption key, {"kid": …, "jwk": …}, from the verified key set
@@ -250,7 +252,7 @@ pub(crate) struct MintSudo {
   /// The sudo key
   #[usage(long)]
   key: KeyRef,
-  /// The subject, github:<id>
+  /// The subject, `github:<id>`
   #[usage(long)]
   sub: String,
   /// The audience: the resource server's origin, or the token endpoint with --exchange
@@ -395,7 +397,7 @@ pub(crate) struct IssueEnroll {
   now: Option<u64>,
   /// The replay record
   #[usage(long)]
-  jti_store: Option<PathBuf>,
+  jti_store: PathBuf,
 }
 
 /// Exchange a sudo token for an access token, as the token endpoint would
@@ -411,13 +413,16 @@ pub(crate) struct IssueExchange {
   /// The token endpoint
   #[usage(long)]
   aud: String,
+  /// The TLS client certificate for a certificate-bound sudo token, DER or PEM
+  #[usage(long)]
+  client_cert: Option<PathBuf>,
   /// The issuer identifier
   #[usage(long)]
   issuer: String,
   /// The issuer signing key file
   #[usage(long)]
   issuer_key: PathBuf,
-  /// The policy, as JSON: {"resource_scopes": […], "account_scopes": […]}
+  /// The policy JSON names the resource origin, account sub, resource_scopes and account_scopes
   #[usage(long)]
   policy: PathBuf,
   /// The access token lifetime in seconds, at most 60
@@ -428,7 +433,7 @@ pub(crate) struct IssueExchange {
   now: Option<u64>,
   /// The replay record
   #[usage(long)]
-  jti_store: Option<PathBuf>,
+  jti_store: PathBuf,
 }
 
 /// Build and sign the key set
@@ -474,6 +479,18 @@ pub(crate) struct Keys {
 #[derive(Subcommands, Debug)]
 pub(crate) enum KeysKind {
   Create(KeysCreate),
+  SealEnrollment(SealEnrollment),
+}
+
+/// Seal an enrollment response from standard input to its macOS device key
+#[derive(Args, Debug)]
+pub(crate) struct SealEnrollment {
+  /// The device key that enrolled
+  #[usage(long)]
+  key: KeyRef,
+  /// Where to store the sealed response
+  #[usage(long)]
+  out: PathBuf,
 }
 
 /// Create a key
@@ -485,7 +502,7 @@ pub(crate) struct KeysCreate {
   #[usage(long)]
   role: Role,
   /// For device, sudo and dpop keys: test (needs insecure-test-keys) or se
-  #[usage(long, default = "test")]
+  #[usage(long, default = "se")]
   backend: String,
   /// For issuer and encryption keys: the key ID the key set publishes
   #[usage(long)]
@@ -503,8 +520,12 @@ fn main() -> ExitCode {
     Command::Mint(Mint { kind }) => mint::run(kind),
     Command::Issue(Issue { kind }) => issue::run(kind),
     Command::Keys(Keys {
+      kind: KeysKind::SealEnrollment(args),
+    }) => keys::seal_enrollment(&args.key, &args.out),
+    Command::Keys(Keys {
       kind: KeysKind::Create(args),
-    }) => keys::create(args.role, &args.backend, &args.out, args.kid.as_deref()).and_then(|public| files::print_json(&public)),
+    }) => keys::create(args.role, &args.backend, &args.out, args.kid.as_deref())
+      .and_then(|public| files::print_json(&public)),
   };
   match result {
     Ok(()) => ExitCode::SUCCESS,

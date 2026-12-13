@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use crate::error::{CliError, CliResult};
-use crate::files::{self, Access};
+use crate::files;
 use crate::keys::json_of;
 
 /// The time to check against: `--now`, for reproducible runs, or the system clock.
@@ -90,6 +90,7 @@ pub(crate) struct Pin {
   pub(crate) sudo_key: CompositePublicKey,
   pub(crate) expires_at: u64,
   pub(crate) revoked: bool,
+  pub(crate) generation: Option<String>,
   pub(crate) psk_id: Option<String>,
   pub(crate) secret: Option<DeviceSecret>,
 }
@@ -126,17 +127,28 @@ impl Pin {
       None => None,
     };
     Ok(Self {
-      sub: text("sub").and_then(|sub| sub.parse().ok()).ok_or_else(|| bad("bad `sub`"))?,
+      sub: text("sub")
+        .and_then(|sub| sub.parse().ok())
+        .ok_or_else(|| bad("bad `sub`"))?,
       login: text("login").ok_or_else(|| bad("no `login`"))?.to_owned(),
-      dk: text("dk").and_then(|kid| kid.parse().ok()).ok_or_else(|| bad("bad `dk`"))?,
-      sk: text("sk").and_then(|kid| kid.parse().ok()).ok_or_else(|| bad("bad `sk`"))?,
+      dk: text("dk")
+        .and_then(|kid| kid.parse().ok())
+        .ok_or_else(|| bad("bad `dk`"))?,
+      sk: text("sk")
+        .and_then(|kid| kid.parse().ok())
+        .ok_or_else(|| bad("bad `sk`"))?,
       device_key: key("device_key")?,
       sudo_key: key("sudo_key")?,
       expires_at: value
         .get("expires_at")
         .and_then(Value::as_u64)
         .ok_or_else(|| bad("bad `expires_at`"))?,
-      revoked: value.get("revoked").and_then(Value::as_bool).unwrap_or(false),
+      generation: text("generation").map(str::to_owned),
+      revoked: value
+        .get("revoked")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| bad("bad revoked flag"))?
+        || !activated(&value)?,
       psk_id: text("psk_id").map(str::to_owned),
       secret,
     })
@@ -184,17 +196,29 @@ impl Pin {
     });
     Ok(Zeroizing::new(value.to_string()))
   }
+}
 
-  /// Marks the pin record at `path` revoked, as a renewal retires the enrollment it replaces.
-  pub(crate) fn revoke(path: &Path) -> CliResult {
-    let mut value = files::read_secret_json(path)?;
-    let object = value
-      .as_object_mut()
-      .ok_or_else(|| CliError::Input(format!("{}: not a keris pin record", path.display())))?;
-    object.insert("revoked".to_owned(), Value::Bool(true));
-    let text = Zeroizing::new(value.to_string());
-    files::write_atomic(path, text.as_bytes(), Access::OwnerOnly, false)
-  }
+// A managed pin is live only while both IDs select its generation.
+fn activated(value: &Value) -> CliResult<bool> {
+  let Some(path) = value.get("index") else {
+    return Ok(value.get("generation").is_none());
+  };
+  let path = path
+    .as_str()
+    .ok_or_else(|| CliError::Input("malformed pin index path".into()))?;
+  let index = files::read_secret_json(Path::new(path))?;
+  let generation = value
+    .get("generation")
+    .and_then(Value::as_str)
+    .ok_or_else(|| CliError::Input("missing pin generation".into()))?;
+  Ok(["dk", "sk"].iter().all(|name| {
+    value
+      .get(name)
+      .and_then(Value::as_str)
+      .and_then(|id| index.get(id))
+      .and_then(Value::as_str)
+      == Some(generation)
+  }))
 }
 
 /// A client certificate, DER or PEM: its DER bytes and what the verifier needs of it.
@@ -212,7 +236,8 @@ pub(crate) fn client_certificate(path: &Path) -> CliResult<(Vec<u8>, ClientCerti
     }
     _ => bytes,
   };
-  let certificate = ClientCertificate::from_der(&der).map_err(|error| CliError::input(&path.display().to_string(), error))?;
+  let certificate =
+    ClientCertificate::from_der(&der).map_err(|error| CliError::input(&path.display().to_string(), error))?;
   Ok((der, certificate))
 }
 
@@ -236,7 +261,10 @@ pub(crate) fn root_public(path: &Path) -> CliResult<RootKey> {
 
 /// The signed key set at `document`, verified against `roots` at `now`.
 pub(crate) fn verified_key_set(document: &Path, roots: &[PathBuf], now: u64) -> CliResult<VerifiedKeySet> {
-  let roots = roots.iter().map(|path| root_public(path)).collect::<CliResult<Vec<_>>>()?;
+  let roots = roots
+    .iter()
+    .map(|path| root_public(path))
+    .collect::<CliResult<Vec<_>>>()?;
   let roots = RootKeys::new(roots).map_err(|error| CliError::Usage(format!("--root: {error}")))?;
   let bytes = files::read_bytes(document)?;
   KeySetDocument::parse(&bytes)
@@ -264,10 +292,13 @@ mod tests {
   #[test]
   fn header_lines_split_at_the_first_colon() {
     let parsed = headers(&["Content-Type: application/json".to_owned(), "X-A:b:c".to_owned()]).unwrap();
-    assert_eq!(parsed, [
-      ("content-type".to_owned(), "application/json".to_owned()),
-      ("x-a".to_owned(), "b:c".to_owned())
-    ]);
+    assert_eq!(
+      parsed,
+      [
+        ("content-type".to_owned(), "application/json".to_owned()),
+        ("x-a".to_owned(), "b:c".to_owned())
+      ]
+    );
     assert!(headers(&["no colon".to_owned()]).is_err());
   }
 

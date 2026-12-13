@@ -21,6 +21,7 @@ pub struct RequestSignatureBuilder {
   label: String,
   created: u64,
   nonce: Option<String>,
+  headers: Vec<String>,
 }
 
 impl RequestSignatureBuilder {
@@ -31,6 +32,7 @@ impl RequestSignatureBuilder {
       label: DEFAULT_SIGNATURE_LABEL.to_owned(),
       created,
       nonce: None,
+      headers: Vec::new(),
     }
   }
 
@@ -38,6 +40,13 @@ impl RequestSignatureBuilder {
   #[must_use]
   pub fn label(mut self, label: &str) -> Self {
     label.clone_into(&mut self.label);
+    self
+  }
+
+  /// Also cover this request header. Field names are case-insensitive.
+  #[must_use]
+  pub fn cover_header(mut self, name: &str) -> Self {
+    self.headers.push(name.to_ascii_lowercase());
     self
   }
 
@@ -73,6 +82,11 @@ impl RequestSignatureBuilder {
     let mut components = vec!["@method", "@target-uri", "authorization"];
     if has_digest {
       components.push("content-digest");
+    }
+    for header in &self.headers {
+      if !components.contains(&header.as_str()) {
+        components.push(header.as_str());
+      }
     }
     let created = i64::try_from(self.created).map_err(|_| MintError::HttpSignature)?;
     let mut params = SignatureParams::new(components)
