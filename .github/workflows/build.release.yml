@@ -1,0 +1,51 @@
+name: Build release archives
+on:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+      tag:
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  package:
+    name: Package (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: linux-amd64, os: ubuntu-24.04}
+          - {platform: macos-arm64, os: macos-15}
+          - {platform: wasm32-unknown-unknown, os: ubuntu-24.04}
+          - {platform: wasm32-wasip1, os: ubuntu-24.04}
+          - {platform: wasm-js, os: ubuntu-24.04, tools: 'node github:wasm-bindgen/wasm-bindgen'}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Harden runner
+        if: runner.os == 'Linux'
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          tools: rust ${{ matrix.tools }}
+          cache-key: package-${{ matrix.platform }}
+      - name: Build and test archive
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TAG: ${{ inputs.tag }}
+        run: tools/package-release.sh "$PLATFORM" dist "$TAG"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.platform }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          overwrite: true

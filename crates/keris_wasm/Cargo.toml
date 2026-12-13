@@ -1,0 +1,22 @@
+[package]
+name = "keris_wasm"
+description = "JavaScript bindings for Keris token classification and SSH bearer verification"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+bench = false
+test = false
+doctest = false
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+keris_verifier = { workspace = true, features = ["ssh"] }
+wasm-bindgen.workspace = true
+
+[lints]
+workspace = true

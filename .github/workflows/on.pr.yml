@@ -13,3 +13,9 @@ jobs:
     permissions:
       contents: read
       id-token: write
+  release-archives:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.release.yml
+    with:
+      sha: ${{ github.sha }}

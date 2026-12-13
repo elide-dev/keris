@@ -874,6 +874,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "keris_wasm"
+version = "0.1.0"
+dependencies = [
+ "keris_verifier",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,11 +1,11 @@
 [workspace]
-members = ["crates/keris_core", "crates/keris_verifier", "crates/keris_minter", "crates/keris_issuer", "crates/keris_cli"]
+members = ["crates/keris_core", "crates/keris_verifier", "crates/keris_minter", "crates/keris_issuer", "crates/keris_cli", "crates/keris_wasm"]
 # The fuzz crate needs nightly and libFuzzer, so it is its own workspace.
 exclude = ["fuzz"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.0" # x-release-please-version
 edition = "2024"
 rust-version = "1.91"
 license = "Apache-2.0"
@@ -15,10 +15,10 @@ categories = ["authentication", "cryptography"]
 keywords = ["jwt", "jws", "post-quantum", "ssh", "elide"]
 
 [workspace.dependencies]
-keris_core = { path = "crates/keris_core", version = "0.1.0" }
-keris_verifier = { path = "crates/keris_verifier", version = "0.1.0" }
-keris_issuer = { path = "crates/keris_issuer", version = "0.1.0" }
-keris_minter = { path = "crates/keris_minter", version = "0.1.0" }
+keris_core = { path = "crates/keris_core", version = "0.1.0" } # x-release-please-version
+keris_verifier = { path = "crates/keris_verifier", version = "0.1.0" } # x-release-please-version
+keris_issuer = { path = "crates/keris_issuer", version = "0.1.0" } # x-release-please-version
+keris_minter = { path = "crates/keris_minter", version = "0.1.0" } # x-release-please-version
 
 thiserror = { version = "2.0.21" }
 # keris_core: JSON for headers and claims, base64 and SHA-2 for encodings and thumbprints.
