@@ -34,7 +34,7 @@ jobs:
         with:
           ref: ${{ inputs.sha }}
           persist-credentials: false
-      - uses: ./.github/actions/setup
+      - uses: $/.github/actions/setup
         with:
           tools: rust ${{ matrix.tools }}
           cache-key: package-${{ matrix.platform }}
