@@ -32,7 +32,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up pinned tools
-        uses: ./.github/actions/setup
+        uses: $/.github/actions/setup
         with:
           tools: rust github:nextest-rs/nextest
           cache-key: miri-${{ matrix.leg }}
@@ -55,7 +55,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up pinned tools
-        uses: ./.github/actions/setup
+        uses: $/.github/actions/setup
         with:
           tools: rust cargo:cargo-fuzz
           cache-key: fuzz
