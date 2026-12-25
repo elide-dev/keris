@@ -11,7 +11,7 @@ runs:
   using: composite
   steps:
     - name: Install mise and pinned tools
-      uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       with:
         version: "2026.11.1"
         # On Windows, a job that installs Rust also gets NASM, which keris_verifier's `aws-lc`
