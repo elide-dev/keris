@@ -6,52 +6,52 @@ workflows:
     '.github/workflows/build.release.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-        - 'jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01'
-        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
+        - 'jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28'
+        - 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c'
         - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
     '.github/workflows/check.bench.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-        - 'jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01'
-        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
+        - 'jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28'
+        - 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c'
         - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
     '.github/workflows/check.coverage.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-        - 'codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5'
-        - 'jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01'
-        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
+        - 'codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32'
+        - 'jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28'
+        - 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c'
         - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
     '.github/workflows/check.hygiene.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01'
-        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
+        - 'jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28'
+        - 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c'
     '.github/workflows/check.rust.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-        - 'jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01'
-        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
+        - 'jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28'
+        - 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c'
         - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
     '.github/workflows/check.safety.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-        - 'jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01'
-        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
+        - 'jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28'
+        - 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c'
         - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
     '.github/workflows/check.spec.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf'
-        - 'jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01'
-        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
+        - 'jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28'
+        - 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c'
     '.github/workflows/deploy.pages.yml':
         - 'actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346'
-        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
+        - 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c'
     '.github/workflows/on.pr.yml': []
     '.github/workflows/on.push.yml': []
     '.github/workflows/on.release.yml':
         - 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
+        - 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c'
     '.github/workflows/on.verify.yml': []
 dependencies:
     'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1':
@@ -91,21 +91,21 @@ dependencies:
         repo_id: 496012378
         uses:
             - 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a'
-    'codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5':
-        ref: 'v7.1.1'
-        commit: 'sha1-303a32d7a59b442fa8d48b6a1cc6825c09c847a5'
+    'codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32':
+        ref: 'v7.2.0'
+        commit: 'sha1-84b928902c8a96b3233d9019a0c1384c2a593d32'
         owner_id: 8226205
         repo_id: 200299178
         uses:
             - 'actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd'
-    'jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01':
-        ref: 'v5.6.2'
-        commit: 'sha1-409a78585f16b1cb5a75497118d8054c35839b01'
+    'jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28':
+        ref: 'v5.7.0'
+        commit: 'sha1-c722c743dbd892aaee8cd40b27c07c71f159aa28'
         owner_id: 216188
         repo_id: 738284564
-    'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab':
-        ref: 'v2.24.0'
-        commit: 'sha1-a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
+    'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c':
+        ref: 'v2.24.1'
+        commit: 'sha1-2729a7c62761011636927c1fdd6ae297c79cf96c'
         owner_id: 88700172
         repo_id: 422287306
     'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0':
