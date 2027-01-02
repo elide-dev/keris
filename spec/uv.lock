@@ -208,7 +208,7 @@ wheels = [
 
 [[package]]
 name = "bikeshed"
-version = "9.0.0"
+version = "9.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiofiles" },
@@ -223,9 +223,9 @@ dependencies = [
     { name = "result" },
     { name = "tenacity" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/22/47/d29d46fabe496719156e00a76c6a0678dc450d5d1d4c6f50b8c0ffb1fa68/bikeshed-9.0.0.tar.gz", hash = "sha256:c97d4ffd9f74c34dc78bad0005ddeb80b09112b654a97388d4b1cf8fe809b42a", size = 10176258, upload-time = "2026-12-10T23:04:40.607Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/99/57/34fda97d0c2501df92f2474e980fa002068e9153e4d0f9052b6fcbb13096/bikeshed-9.1.1.tar.gz", hash = "sha256:1d9e8f24833bf302d2fa23df5678e3ee8da2650f65cc79e6d5aed4bb508707ff", size = 10382859, upload-time = "2026-12-22T03:53:37.3Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bc/d8/afc4cedf05d37a6678261417dda5b532dffb024e800b9c0a172f18f16715/bikeshed-9.0.0-py3-none-any.whl", hash = "sha256:a2b82e20bee09b0d2983558661c0772ec350fe93693e7623ebd79fd521301941", size = 11160013, upload-time = "2026-12-10T23:04:37.234Z" },
+    { url = "https://files.pythonhosted.org/packages/30/e6/9bcaf5f179358a47b3585c4620e02442eda151ffd3c23e7809402f912857/bikeshed-9.1.1-py3-none-any.whl", hash = "sha256:69acc0c931ecf4ab375e18a784d20f5bff13f13d0fdc888ed63e896bf9cb7d87", size = 11201951, upload-time = "2026-12-22T03:53:34.238Z" },
 ]
 
 [[package]]
@@ -511,7 +511,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "bikeshed", specifier = "==9.0.0" }]
+requires-dist = [{ name = "bikeshed", specifier = "==9.1.1" }]
 
 [[package]]
 name = "multidict"
