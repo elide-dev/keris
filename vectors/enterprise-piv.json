@@ -1,0 +1,56 @@
+{
+  "note": "PIV framing fixtures only. Literal ASCII placeholders stand in for already verified inputs, including DER. All binary outputs are unpadded base64url. Signatures generated independently with Node/OpenSSL.",
+  "jwk": {
+    "crv": "P-384",
+    "kty": "EC",
+    "x": "4Klmmf6qQTEA94KRocasSeLnAhxCX5k0J-9-DjNMTJa6ONGX9nnmeH5iDs6wJtfy",
+    "y": "KIKNUvmy1Wmmorh0r1P3i095uBHTmKhSiWpM2eLguHJrV9pjDubrlgPNiYwt1zjt"
+  },
+  "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "issued_at": 1797019740,
+  "cases": [
+    {
+      "tag": 1,
+      "inputs": [
+        "statement",
+        "device",
+        "csr"
+      ],
+      "signing_input": "S2VyaXMtUElWLXYxAAEAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHwAAAABrHFhc1AnVFcfNxz7Qs5mkSEGzMcGTgDZ11huXvlMSWjEmm4hJDxYBk0649O9NH1SR1YIr43Mdc7bknV0CFcDJ5AU0W585xaEWjQquWCIa84ABmmRlGR7PV1ub259reZziPv-4eY2JfQw6eXWbD1zrokOtrqQeiJj_3dZ6VRBLvgUAzb33DdmnAdcziBP8Rt0zsuVvXQBmRy_Ov2RwRpRUxamT-4Cf18FcS1bzc8Vq7GhxZdpifCuVT7DfoNXNvtTA6BeV9Iv3-5N3LuFQlIeESJ0sw2x1vlCah1qQ-rTjqn4h-DY",
+      "sha384": "rpmtTevLMsWUsOXCUzJWREy7_mGUMdggxm_otaC20_syic_QZc5ZMnWyxRSBf62k",
+      "field": "v1.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8.YWskVZxpispWGnE_K2yJ8ODYSIizzAsX6fpGzEySe5W7eRzYnBpK4f8i5YhO-CABQUfKZx-eMqQQdC6FdD8mm1Bb3rz5pnPb0DKlDJJIOWVokRegl1RylmsJJ__forkx"
+    },
+    {
+      "tag": 2,
+      "inputs": [
+        "statement",
+        "device",
+        "csr"
+      ],
+      "signing_input": "S2VyaXMtUElWLXYxAAIAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHwAAAABrHFhc1AnVFcfNxz7Qs5mkSEGzMcGTgDZ11huXvlMSWjEmm4hJDxYBk0649O9NH1SR1YIr43Mdc7bknV0CFcDJ5AU0W585xaEWjQquWCIa84ABmmRlGR7PV1ub259reZziPv-4eY2JfQw6eXWbD1zrokOtrqQeiJj_3dZ6VRBLvgUAzb33DdmnAdcziBP8Rt0zsuVvXQBmRy_Ov2RwRpRUxamT-4Cf18FcS1bzc8Vq7GhxZdpifCuVT7DfoNXNvtTA6BeV9Iv3-5N3LuFQlIeESJ0sw2x1vlCah1qQ-rTjqn4h-DY",
+      "sha384": "VL8PskVmW9SXotZnEzliriQGKvJnoqL0sm8jI-2ba1JxOExJBDkPDUlIESI1Y4Wl",
+      "field": "v1.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8.i2FFE2_Zzuborw9ipWtdcEfHKCWNnnVxlivcqIh4zNuU1t2CdUPmXDluSzackZkWshvlmDrlgLZv2mbVoAZ1TnS-pvEshBHrs0RDlyZvofvSW_oflxcFFT7-n5UWnwJZ"
+    },
+    {
+      "tag": 3,
+      "inputs": [
+        "sudo",
+        "leaf"
+      ],
+      "signing_input": "S2VyaXMtUElWLXYxAAMAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHwAAAABrHFhc1AnVFcfNxz7Qs5mkSEGzMcGTgDZ11huXvlMSWjEmm4gQahH8QYnG1ll862T4PvSwJg5TBYw-4Me4ZXyoq3Lw6eCzwah6nir5iS2UauTz426pl9991q6VUwQcQWdPhVy17l4YxsJgDWOVNoJlPkbDTv4Y2p81Uq3obLYj4PgeA_QaxqJ2kjvNyVKRBsDruFsX6_tYWcFdPcrSGWqo11OrUw",
+      "sha384": "VQ1ojimXTREjqPuefoPVs94cT0Nt-rJAmEFUhhwkSRMDrLE652HSr7eqSW8aCC-e",
+      "field": "v1.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8.uGSZyWqm4mhjSUWCwlT82IXeQuBNH4AZnJrRuxeYKUAUOzWv0z7Q9ugZdjae2i7gVpmSRCYUP0FxGywbMoTpzc1kkRRiUBryn8MfLlFsl-bWgj1cYsnBUsdj-HymOtGN"
+    },
+    {
+      "tag": 4,
+      "inputs": [
+        "access",
+        "request",
+        "leaf"
+      ],
+      "signing_input": "S2VyaXMtUElWLXYxAAQAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHwAAAABrHFhc1AnVFcfNxz7Qs5mkSEGzMcGTgDZ11huXvlMSWjEmm4iTJ3j6HdmhXawfbXaQsptw6cIFqNK0pDfwB79t9P48UgBSAHj5UYS9N85u1n82KkK0Jj7UyLptd3sBZvmvh5iXQCscS4PK6PVhvNKjGe0WHKSrDAH6G20cTwUdC8dcNSGnB_8qW2i4h4fH8E68l9jUu7Rl3W8knp0CiioOLnKiRe5eGMbCYA1jlTaCZT5Gw07-GNqfNVKt6Gy2I-D4HgP0GsaidpI7zclSkQbA67hbF-v7WFnBXT3K0hlqqNdTq1M",
+      "sha384": "DoX4X8ztGs_7lhe8Bi8w2uS2mDFH2Ci5amejXaAqw14C7FakgZtjjbOaRw7j6K3H",
+      "field": "v1.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8.lJVlLN4B7-RjznHmept5SQ1ctSo9sC2UF6-6WUm1FXUeqHrt4O8HorGQie-GgCWNnEE99r6drwsC9SxmfkMS793d7IttsrcWj6h9zVZBp8LSGf2DtOsvUQ3VHycg_n6z"
+    }
+  ]
+}

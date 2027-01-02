@@ -54,3 +54,33 @@ pub trait Es256Signer {
   /// Returns a [`SignerError`] when the key cannot sign.
   fn sign(&self, message: &[u8]) -> Result<[u8; 64], SignerError>;
 }
+
+/// Independent PIV key approved for enterprise enrollment and tier 4 operations.
+/// Implementations must require PIN verification and touch for every signature.
+pub trait PivSigner {
+  /// The public P-384 key from the approved PIV slot.
+  fn public_jwk(&self) -> EcPublicJwk;
+
+  /// Return fixed-width R || S over the ES384 input, converting DER if necessary.
+  ///
+  /// # Errors
+  /// Return a signer error on cancellation, unavailable hardware or policy failure.
+  fn sign_es384(&self, input: &[u8]) -> Result<[u8; 96], SignerError>;
+}
+
+/// Mint a Keris-PIV field with a single hardware authorization.
+///
+/// # Errors
+/// Rejects non-P-384 keys and propagates signer failures without fallback.
+pub fn piv_field(
+  action: &keris_core::piv::Action,
+  challenge: keris_core::piv::Challenge,
+  signer: &dyn PivSigner,
+) -> Result<String, crate::MintError> {
+  let key = signer.public_jwk();
+  if key.crv() != keris_core::Curve::P384 {
+    return Err(crate::MintError::KeyRole);
+  }
+  let signature = signer.sign_es384(&action.signing_input(challenge, &key))?;
+  Ok(keris_core::piv::field(&challenge.nonce, &signature))
+}
