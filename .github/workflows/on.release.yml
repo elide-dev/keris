@@ -84,10 +84,17 @@ jobs:
           TAG: ${{ needs.candidate.outputs.tag }}
         run: |
           files=()
-          for platform in linux-amd64 macos-arm64 wasm32-unknown-unknown wasm32-wasip1 wasm-js; do
+          for platform in linux-amd64 linux-arm64 macos-arm64 wasm32-unknown-unknown wasm32-wasip1 wasm-js; do
             files+=("keris-${TAG#v}-$platform.tar.gz")
           done
           test "$(find . -type f | wc -l)" -eq "${#files[@]}"
+          # Every native archive carries the user commands.
+          for platform in linux-amd64 linux-arm64 macos-arm64; do
+            listing=$(tar -tzf "keris-${TAG#v}-$platform.tar.gz")
+            for bin in keris git-keris; do
+              grep -Fxq "keris-${TAG#v}-$platform/$bin" <<< "$listing"
+            done
+          done
           sha256sum "${files[@]}" > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

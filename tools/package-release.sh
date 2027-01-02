@@ -15,20 +15,25 @@ payload="$stage/keris-$version-$platform"
 mkdir -p "$payload" "$output"
 cp LICENSE "$payload/"
 case "$platform" in
-  linux-amd64|macos-arm64)
+  linux-amd64|linux-arm64|macos-arm64)
     case "$platform" in
       linux-amd64) target=x86_64-unknown-linux-gnu ;;
+      linux-arm64) target=aarch64-unknown-linux-gnu ;;
       macos-arm64) target=aarch64-apple-darwin ;;
     esac
     host=$(rustc -vV | sed -n 's/^host: //p')
     [[ $host == "$target" ]] || { echo "Expected native runner $target, got $host" >&2; exit 1; }
     cargo build --release --locked -p keris_cli --bins --no-default-features \
       --target "$target" --message-format=json-render-diagnostics > "$stage/build.jsonl"
-    binary=$(jq -s -er '[.[] | select(.reason == "compiler-artifact" and .target.name == "keris") | .executable | strings] | last' "$stage/build.jsonl")
-    cp "$binary" "$payload/keris"
+    # Ship every binary keris_cli declares, so a new command cannot be left out of a release.
+    bins=$(cargo metadata --locked --no-deps --format-version 1 |
+      jq -er '[.packages[] | select(.name == "keris_cli") | .targets[] | select(.kind | index("bin")) | .name] | sort | .[]')
+    for bin in $bins; do
+      binary=$(jq -s -er --arg bin "$bin" '[.[] | select(.reason == "compiler-artifact" and .target.name == $bin) | .executable | strings] | last' "$stage/build.jsonl")
+      cp "$binary" "$payload/$bin"
+    done
+    [[ -x $payload/keris && -x $payload/git-keris ]] || { echo "Expected keris and git-keris among: $bins" >&2; exit 1; }
     "$payload/keris" --version | grep -Fx "keris $version"
-    git_binary=$(jq -s -er '[.[] | select(.reason == "compiler-artifact" and .target.name == "git-keris") | .executable | strings] | last' "$stage/build.jsonl")
-    cp "$git_binary" "$payload/git-keris"
     # Exercise Git discovery and delegation without contacting an issuer.
     mkdir "$stage/test-bin"
     cp "$payload/git-keris" "$stage/test-bin/"

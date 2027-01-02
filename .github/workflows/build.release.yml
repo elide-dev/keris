@@ -18,6 +18,7 @@ jobs:
       matrix:
         include:
           - {platform: linux-amd64, os: ubuntu-24.04}
+          - {platform: linux-arm64, os: ubuntu-24.04-arm}
           - {platform: macos-arm64, os: macos-15}
           - {platform: wasm32-unknown-unknown, os: ubuntu-24.04}
           - {platform: wasm32-wasip1, os: ubuntu-24.04}
