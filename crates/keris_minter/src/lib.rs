@@ -21,10 +21,12 @@
 //! For keys that can sign synchronously, the [`SshSigner`], [`CompositeSigner`] and
 //! [`Es256Signer`] traits and each unsigned token's `sign_with` do both steps at once.
 //!
-//! The minter performs no I/O: the caller supplies `iat`, the lifetime, and the random bytes of
+//! The token builders perform no I/O: the caller supplies `iat`, the lifetime, and the random bytes of
 //! every `jti` ([`Jti`], [`DpopJti`]).
 //!
 //! # Features
+//!
+//! - `wsl-tpm` (Linux only): on-demand P-384 device signing through the Windows TPM.
 //!
 //! - `epy` (off by default): seals private claims into a device token's `epy` claim with
 //!   HPKE-1 in PSK mode (`EpySealer`, `DeviceTokenBuilder::build_sealed`). Production code;
@@ -70,3 +72,6 @@ pub use signer::{CompositeSigner, Es256Signer, SshSigner};
 pub use ssh::SshTokenBuilder;
 pub use sudo::SudoTokenBuilder;
 pub use unsigned::{UnsignedCompositeToken, UnsignedDpopProof, UnsignedSshToken};
+
+#[cfg(all(feature = "wsl-tpm", target_os = "linux"))]
+pub mod wsl;

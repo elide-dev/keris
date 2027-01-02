@@ -844,6 +844,7 @@ dependencies = [
  "keris_core",
  "ml-dsa",
  "p256",
+ "p384",
  "serde_json",
  "sha2",
  "thiserror",

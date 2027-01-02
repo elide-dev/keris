@@ -15,6 +15,7 @@ bench = false
 
 [features]
 default = []
+wsl-tpm = ["dep:p384", "dep:base64ct"]
 # Software signing keys, for tests only. The specification forbids enrolling software keys:
 # never enable this in a release build.
 software-keys = ["dep:ed25519-dalek", "dep:p256", "dep:ml-dsa", "dep:sha2"]
@@ -23,6 +24,8 @@ software-keys = ["dep:ed25519-dalek", "dep:p256", "dep:ml-dsa", "dep:sha2"]
 epy = ["dep:hpke", "dep:zeroize"]
 
 [dependencies]
+p384 = { workspace = true, optional = true }
+base64ct = { workspace = true, optional = true }
 keris_core.workspace = true
 thiserror.workspace = true
 ed25519-dalek = { workspace = true, optional = true }
