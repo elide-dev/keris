@@ -1,7 +1,7 @@
 //! Minting of Elide Cloud tokens: the client side of the
 //! [token specification](https://elide-dev.github.io/keris/).
 //!
-//! The minter never holds a key. The specification forbids software device and sudo keys, so
+//! Token builders never hold a key. The specification forbids software device and sudo keys, so
 //! signing happens in hardware or an SSH agent, and minting is two steps:
 //!
 //! 1. A builder ([`SshTokenBuilder`], [`EnrollmentBuilder`], [`DeviceTokenBuilder`],
@@ -26,7 +26,7 @@
 //!
 //! # Features
 //!
-//! - `wsl-tpm` (Linux only): on-demand P-384 device signing through the Windows TPM.
+//! - `wsl-tpm` (Linux only): P-384 signing and TPM-wrapped ML-DSA-87 device signing.
 //!
 //! - `epy` (off by default): seals private claims into a device token's `epy` claim with
 //!   HPKE-1 in PSK mode (`EpySealer`, `DeviceTokenBuilder::build_sealed`). Production code;

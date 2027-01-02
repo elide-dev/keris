@@ -15,7 +15,7 @@ bench = false
 
 [features]
 default = []
-wsl-tpm = ["dep:p384", "dep:base64ct"]
+wsl-tpm = ["dep:p384", "dep:base64ct", "dep:ml-dsa", "ml-dsa/zeroize", "dep:zeroize"]
 # Software signing keys, for tests only. The specification forbids enrolling software keys:
 # never enable this in a release build.
 software-keys = ["dep:ed25519-dalek", "dep:p256", "dep:ml-dsa", "dep:sha2"]
