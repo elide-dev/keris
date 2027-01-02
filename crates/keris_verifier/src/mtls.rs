@@ -1,7 +1,7 @@
 //! The TLS client certificate of the mTLS binding profile (section "mTLS binding profile"):
-//! its SHA-256 hash, which a bound token names in `cnf.x5t#S256`, and its P-256 public key.
+//! its SHA-256 hash, which a bound token names in `cnf.x5t#S256`, and its EC public key.
 //!
-//! Only those two things matter (section "Certificate"), so the certificate is not validated as
+//! Enterprise deployments MUST validate the chain and device policy at TLS termination. This parser does not validate
 //! X.509: no chain, no names, no validity period, no extensions, and not its self-signature,
 //! since the TLS handshake already proved possession of its key. The DER is walked just far
 //! enough to reach `subjectPublicKeyInfo`, and every element on the way must be strict DER.
@@ -28,12 +28,12 @@ pub enum CertificateError {
   /// `Client-Cert` value that is not a byte sequence.
   #[error("client certificate is malformed")]
   Malformed,
-  /// The key is not an uncompressed point on P-256, such as an RSA key (section "Certificate").
-  #[error("client certificate key is not P-256")]
+  /// The key is not an uncompressed point on a supported curve (section "Certificate").
+  #[error("client certificate key is unsupported")]
   UnsupportedKey,
 }
 
-/// A client certificate: its SHA-256 hash and its P-256 public key.
+/// A client certificate: its SHA-256 hash and its EC public key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientCertificate {
   thumbprint: [u8; 32],
@@ -79,7 +79,7 @@ impl ClientCertificate {
     &self.thumbprint
   }
 
-  /// The certificate's P-256 public key.
+  /// The certificate's EC public key.
   #[must_use]
   pub const fn public_key(&self) -> &EcPublicJwk {
     &self.key
@@ -90,7 +90,7 @@ impl ClientCertificate {
 /// token is certificate-bound.
 ///
 /// A token bound with `x5t#S256` needs a certificate on the connection whose hash is that
-/// value and, for a device or sudo token, whose key is the pinned P-256 key (`pinned`). A
+/// value and, for a device or sudo token, whose key is the pinned EC key (`pinned`). A
 /// `jkt` binding never holds here: it is DPoP's, checked only with a proof.
 pub(crate) fn check_binding(
   cnf: Option<&Confirmation>,
@@ -118,6 +118,12 @@ const VERSION: u8 = 0xa0;
 /// `AlgorithmIdentifier { id-ecPublicKey, prime256v1 }` (RFC 5480 section 2.1.1), as DER.
 const EC_P256_ALGORITHM: [u8; 19] = [
   0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07,
+];
+
+/// id-ecPublicKey with secp384r1 (RFC 5480).
+#[cfg(feature = "es384")]
+const EC_P384_ALGORITHM: [u8; 16] = [
+  0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x22,
 ];
 
 /// A cursor over DER elements: tag, definite minimal length, contents.
@@ -180,7 +186,7 @@ impl<'a> Der<'a> {
   }
 }
 
-/// Walks `Certificate` (RFC 5280 section 4.1) to `subjectPublicKeyInfo` and reads its P-256
+/// Walks `Certificate` (RFC 5280 section 4.1) to `subjectPublicKeyInfo` and reads its EC
 /// key.
 fn subject_public_key(der: &[u8]) -> Result<EcPublicJwk, CertificateError> {
   let mut outer = Der::new(der);
@@ -214,6 +220,20 @@ fn subject_public_key(der: &[u8]) -> Result<EcPublicJwk, CertificateError> {
   let algorithm = spki.expect(SEQUENCE)?;
   let key = spki.expect(BIT_STRING)?;
   spki.end()?;
+  #[cfg(feature = "es384")]
+  if algorithm == EC_P384_ALGORITHM {
+    let Some((&[0x00, 0x04], point)) = key.split_first_chunk::<2>() else {
+      return Err(CertificateError::UnsupportedKey);
+    };
+    let Some((x, y)) = point.split_first_chunk::<48>() else {
+      return Err(CertificateError::UnsupportedKey);
+    };
+    let (_, sec1) = key.split_first().ok_or(CertificateError::UnsupportedKey)?;
+    if y.len() != 48 || p384::ecdsa::VerifyingKey::from_sec1_bytes(sec1).is_err() {
+      return Err(CertificateError::UnsupportedKey);
+    }
+    return EcPublicJwk::new(Curve::P384, x, y).map_err(|_| CertificateError::UnsupportedKey);
+  }
   if algorithm != EC_P256_ALGORITHM {
     return Err(CertificateError::UnsupportedKey);
   }

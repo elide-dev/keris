@@ -122,7 +122,8 @@ A request authenticates at one of four tiers, and a deployment implements one of
 
 - Every endpoint MUST declare the lowest tier it accepts. The default MUST be tier 3.
 - Tier 1 MUST be off unless enabled for a specific endpoint, and SHOULD be limited to read operations.
-- Build-cache endpoints MUST require tier 3. CI reaches the cache through its own specification, not through tier 1.
+- Build-cache endpoints MUST default to tier 3. A service MAY allow tier 1 reads for explicitly authorized projects and methods, or publish a separate anonymous read path for isolated public data. Invalid credentials MUST NOT fall back to anonymous access.
+- Cache writes, execution, build event publication and fetches that populate storage MUST require at least tier 3 for developers. CI uses its own workload identity policy. The service MUST enforce permissions independently of client flags and scope every digest and resource name to the authorized project.
 - Among tiers 1 to 3, a higher tier satisfies a lower requirement.
 - Privileged operations MUST require tier 4.
 - Servers MUST choose the verification path from the `Authorization` scheme and the token's `typ` together, and MUST reject any mismatch.
@@ -790,7 +791,16 @@ A token bound to a TLS client certificate is accepted only on a connection authe
 - A bound SSH token counts as tier 2. It is sent with the `Bearer` scheme.
 - A bound device token MAY be reused until it expires.
 
-## Certificate ## {#mtls-binding-certificate}
+## Enterprise certificates ## {#enterprise-mtls}
+
+An enterprise endpoint MUST explicitly select this profile for enrolled developer access. The self-signed profile below cannot satisfy it.
+
+- The enrollment authority MUST verify a fresh, single-use SSH-signed challenge binding the account, audience, composite device key and certificate request, and verify proof of possession of both device key components before issuance.
+- The certificate MUST use the enrolled hardware-held EC key with an uncompressed point. Use secp384r1 with <code>ES384+ML-DSA-87</code> by default, including PIV. Only an enrollment approved for Apple Secure Enclave MAY use prime256v1 with <code>ES256+ML-DSA-87</code>. The exception MUST be recorded with the trusted pin and MUST NOT be inferred from a client claim.
+- At TLS termination, verify client authentication, validity, revocation and the chain to the dedicated developer issuer. The verifier MUST check the certificate thumbprint and exact EC key against the bound device token and live enrollment. Both signature components MUST verify.
+- Mixed read and write endpoints MAY request a certificate optionally but MUST enforce the profile for writes. Forwarded certificates require the authenticated and sanitized hop below. A parser accepting either curve does not establish trust.
+
+## Self-signed certificate ## {#mtls-binding-certificate}
 
 - The certificate MUST be self-signed, with an ECDSA P-256 key.
 - Servers MUST NOT validate a certificate chain or any name in the certificate. Only its hash and public key matter.
@@ -805,7 +815,7 @@ A token bound to a TLS client certificate is accepted only on a connection authe
 ## Deployment ## {#mtls-binding-deployment}
 
 - Servers MUST request a client certificate as optional, so that clients without this profile still connect.
-- A TLS terminator in front of the service MUST accept self-signed client certificates and MUST forward the certificate in the `Client-Cert` header ([[!RFC9440]]).
+- For the self-signed profile, a TLS terminator MUST accept self-signed client certificates. A terminating proxy MUST forward the certificate in the `Client-Cert` header ([[!RFC9440]]).
 - The terminator MUST remove any `Client-Cert` header sent by the client.
 - The hop between terminator and service MUST be authenticated.
 - Where server metadata is published ([[#server-key-publication]]), it MUST set `tls_client_certificate_bound_access_tokens` to `true`.
@@ -1571,7 +1581,7 @@ Eleven questions are decided; one is open.
     <tr><td><code>jti</code> record for device tokens</td><td>Mandatory. Device tokens are single use unless bound by mTLS.</td></tr>
     <tr><td>Consistency of the <code>jti</code> record</td><td>Shared within a region. No guarantee across regions; eventual consistency is acceptable.</td></tr>
     <tr><td>User presence on Linux</td><td>A TPM PIN is enough for the sudo key.</td></tr>
-    <tr><td>Build caching</td><td>Requires enrollment (tier 3). The per-request signature cost is accepted, with mTLS binding as the lighter path.</td></tr>
+    <tr><td>Build caching</td><td>Writes require enrollment (tier 3). Selected reads may use the project exceptions above.</td></tr>
     <tr><td>CI and workloads</td><td>A separate specification, using the CI platform's OIDC tokens.</td></tr>
   </tbody>
 </table>

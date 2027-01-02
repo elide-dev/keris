@@ -255,7 +255,28 @@ fn malformed_der_is_refused() {
 }
 
 #[test]
-fn only_uncompressed_p256_keys_are_accepted() {
+fn p384_requires_extended_support_and_an_uncompressed_point() {
+  let signing = p384::ecdsa::SigningKey::from_slice(&[1; 48]).unwrap();
+  let point = signing.verifying_key().to_sec1_point(false);
+  let bits = [&[0u8][..], point.as_bytes()].concat();
+  let der = certificate_with(true, &spki(EC_P384, &bits), &[]);
+  let parsed = ClientCertificate::from_der(&der);
+  #[cfg(feature = "es384")]
+  {
+    let cert = parsed.unwrap();
+    assert_eq!(cert.public_key().crv(), keris_core::Curve::P384);
+    assert_eq!(cert.public_key().x(), point.x().unwrap().as_slice());
+    assert_eq!(
+      ClientCertificate::from_client_cert_header(&client_cert_field(&der)).unwrap(),
+      cert
+    );
+  }
+  #[cfg(not(feature = "es384"))]
+  assert_eq!(parsed, Err(CertificateError::UnsupportedKey));
+}
+
+#[test]
+fn malformed_or_unsupported_keys_are_rejected() {
   let device = public(KeyRole::Device);
   let (x, y) = (device.ec().x(), device.ec().y());
   let mut off_curve = y.to_vec();
