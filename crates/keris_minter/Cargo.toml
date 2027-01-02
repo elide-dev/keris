@@ -16,6 +16,10 @@ bench = false
 [features]
 default = []
 wsl-tpm = ["dep:p384", "dep:base64ct", "dep:ml-dsa", "ml-dsa/zeroize", "dep:zeroize"]
+# P-384 device signing with a YubiKey PIV slot. The PC/SC transport is built on macOS and Windows.
+piv = ["dep:p384", "dep:sha2", "dep:pcsc"]
+# macOS only: P-256 and ML-DSA-87 keys in the Secure Enclave, through a one-shot Swift helper.
+secure-enclave = ["dep:p256", "dep:base64ct"]
 # Software signing keys, for tests only. The specification forbids enrolling software keys:
 # never enable this in a release build.
 software-keys = ["dep:ed25519-dalek", "dep:p256", "dep:ml-dsa", "dep:sha2"]
@@ -34,6 +38,9 @@ ml-dsa = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 hpke = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+pcsc = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true

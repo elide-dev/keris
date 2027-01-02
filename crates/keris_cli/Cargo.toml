@@ -1,5 +1,6 @@
 [package]
 name = "keris_cli"
+default-run = "keris"
 description = "The keris command: mint, verify and issue Elide Cloud tokens"
 version.workspace = true
 edition.workspace = true
@@ -13,6 +14,11 @@ keywords.workspace = true
 [[bin]]
 name = "keris"
 path = "src/main.rs"
+bench = false
+
+[[bin]]
+name = "git-keris"
+path = "src/git_keris.rs"
 bench = false
 
 [features]
@@ -33,6 +39,10 @@ serde_json.workspace = true
 base64ct.workspace = true
 getrandom.workspace = true
 zeroize = { workspace = true, features = ["alloc"] }
+
+# `se:` and `piv:` client keys: the Secure Enclave and YubiKey PIV providers.
+[target.'cfg(target_os = "macos")'.dependencies]
+keris_minter = { workspace = true, features = ["secure-enclave", "piv"] }
 
 [dev-dependencies]
 assert_cmd.workspace = true

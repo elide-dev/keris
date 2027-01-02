@@ -28,6 +28,8 @@
 //!
 //! - `wsl-tpm` (Linux only): P-384 signing and TPM-wrapped ML-DSA-87 device signing.
 //!
+//! - `piv` (native targets): P-384 device signing with a YubiKey PIV slot.
+//! - `secure-enclave` (macOS only): P-256 and ML-DSA-87 keys held by the Secure Enclave.
 //! - `epy` (off by default): seals private claims into a device token's `epy` claim with
 //!   HPKE-1 in PSK mode (`EpySealer`, `DeviceTokenBuilder::build_sealed`). Production code;
 //!   Core and Extended clients do not need it. The caller supplies the HPKE ephemeral key
@@ -68,10 +70,16 @@ pub use exchange::exchange_request_body;
 pub use httpsig::{DEFAULT_SIGNATURE_LABEL, RequestSignature, RequestSignatureBuilder, UnsignedRequestSignature};
 pub use jti::{DpopJti, Jti, MAX_JTI_BYTES, MIN_DPOP_JTI_BYTES, MIN_JTI_BYTES};
 pub use keris_core::{DeviceSecret, MAX_ENROLLMENT_BYTES, MAX_TOKEN_BYTES, TokenType};
-pub use signer::{CompositeSigner, Es256Signer, SshSigner};
+pub use signer::{CompositeSigner, Es256Signer, PivSigner, SshSigner, piv_field};
 pub use ssh::SshTokenBuilder;
 pub use sudo::SudoTokenBuilder;
 pub use unsigned::{UnsignedCompositeToken, UnsignedDpopProof, UnsignedSshToken};
 
 #[cfg(all(feature = "wsl-tpm", target_os = "linux"))]
 pub mod wsl;
+
+#[cfg(all(feature = "piv", not(target_arch = "wasm32")))]
+pub mod piv;
+
+#[cfg(all(feature = "secure-enclave", target_os = "macos"))]
+pub mod enclave;

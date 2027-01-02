@@ -158,6 +158,7 @@ A deployment starts at the Core and adds profiles one at a time. Each profile li
     <tr><td>Core</td><td>SSH token (tier 1)</td><td>[[#ssh-token]]</td><td>Nothing</td></tr>
     <tr><td>Core</td><td>Enrollment and device token (tier 3)</td><td>[[#keys-and-enrollment]], [[#device-token]]</td><td>Nothing</td></tr>
     <tr><td>Core</td><td>Sudo token, direct form (tier 4)</td><td>[[#sudo-token]]</td><td>Enrollment</td></tr>
+    <tr><td>Extended</td><td>Enterprise PIV approval</td><td>[[#enterprise-piv]]</td><td>Enterprise mTLS and tier 4</td></tr>
     <tr><td>Extended</td><td>DPoP binding (tier 2)</td><td>[[#dpop-binding]]</td><td>SSH token</td></tr>
     <tr><td>Extended</td><td>mTLS binding</td><td>[[#mtls-binding]]</td><td>Any token</td></tr>
     <tr><td>Extended</td><td><code>ES384</code> composite variant</td><td>[[#cryptographic-profile]]</td><td>Enrollment</td></tr>
@@ -201,8 +202,8 @@ A deployment starts at the Core and adds profiles one at a time. Each profile li
 - Tokens MUST NOT be sent in TLS early data.
 - Tokens MUST NOT appear in URLs, query strings or logs. The `#` in a `typ` value is never URL-safe unescaped.
 - A Core request carries exactly one credential: `Authorization: Bearer <token>` ([[!RFC9110]], [[!RFC6750]]).
-- Profiles add only registered fields: `DPoP` ([[!RFC9449]]), `Signature-Input` and `Signature` ([[!RFC9421]]), and `Client-Cert` ([[!RFC9440]]). `Content-Digest` ([[!RFC9530]]) is used at the Core.
-- This specification defines no header fields of its own.
+- The standard binding profiles use registered fields: `DPoP` ([[!RFC9449]]), `Signature-Input` and `Signature` ([[!RFC9421]]), and `Client-Cert` ([[!RFC9440]]). `Content-Digest` ([[!RFC9530]]) is used at the Core.
+- The optional enterprise PIV profile also uses the private field <code>Keris-PIV</code> ([[#enterprise-piv]]).
 - Authentication failures at a resource server MUST be reported with `WWW-Authenticate`, using the challenged scheme's registered error codes. The token endpoint answers as [[#failure-handling]] describes instead.
 - Servers and proxies MUST accept a single header value of at least 16 KB and at least 32 KB of request headers in total.
   <span class="rationale">ML-DSA-87 signatures are 4,627 bytes, so a device or sudo token is about 6.7 KB. Common defaults of 8 KB are too small. The largest request is one made with an access token ([[#token-exchange-using-the-access-token]]): at the limits below, `Authorization` (up to 12 KB), `Signature` (up to 16 KB), `Signature-Input` (up to 2 KB) and `Content-Digest` come to about 30.1 KB.</span>
@@ -826,6 +827,43 @@ An enterprise endpoint MUST explicitly select this profile for enrolled develope
 
 <h2 class="no-num" id="part-full-profiles">Part III: Full profiles</h2>
 
+# Enterprise PIV approval # {#enterprise-piv}
+
+This optional extension to [[#enterprise-mtls]] adds a separate hardware signature at enrollment and for privileged operations. It leaves the Core token formats and tier 3 sessions unchanged.
+
+## Enforcement ## {#enterprise-piv-enforcement}
+
+- The enterprise MUST select this policy on the server, independently of client capabilities. An enabled service MUST reject missing or invalid approvals. A client MUST NOT retry a refused request with a weaker authentication method.
+- Require the primary SSH enrollment signature, device proof, certificate request and a fresh PIV approval on initial enrollment. A previously approved PIV key MUST be associated with the account by a trusted enterprise process. A self-selected key or hardware attestation alone does not establish account ownership.
+- Require the existing PIV pin on renewal, including certificate reissuance and any change to device or sudo keys. Existing renewal checks still apply. The server MUST invalidate outstanding challenges on pin or policy changes and MUST replace pins atomically.
+- Require one fresh PIV approval on each tier 4 operation. For the direct form, countersign the sudo token. For token exchange, countersign the final signed resource request. An exchange alone MUST NOT authorize a privileged operation. Every resource accepting that access token MUST enforce this profile or be excluded from its audience. In both forms verify the enterprise mTLS peer and require the same enrollment throughout.
+- Ordinary tier 3 token issuance, TLS handshakes and session refresh MUST NOT require PIV interaction under this policy. Removing or destroying the PIV token prevents privileged actions and renewal. It does not terminate ordinary sessions. On reported loss, revoke the enrollment and its sessions. Replacement requires an independently authorized recovery and a new enrollment. SSH alone MUST NOT reset the policy or its pin.
+- The PIV credential MUST be a distinct non-exportable P-384 signing key generated on an approved token. Verify hardware provenance, PIN verification for every signature and touch for every signature at provisioning. Cached touch or PIN policies do not qualify. Require independent hardware from the device and sudo keys. Reject reuse of either key, including proposed replacement keys.
+- Preserve the ordinary composite signatures, request checks, replay records and authorization checks. A PIV proof alone grants no permission.
+
+## Challenge and proof ## {#enterprise-piv-proof}
+
+1. Over authenticated TLS the server issues a fresh random 32-byte nonce and its unsigned Unix issuance time in seconds. Store the nonce with the account, enrollment or pending enrollment, audience, action, approved key and current policy revision. Challenge delivery and hardware attestation are deployment-specific. The challenge expires after 60 seconds by the server clock, with no grace period.
+2. The client finishes its ordinary signed credentials and obtains one PIV signature over the bytes below. Send exactly one <code>Keris-PIV</code> field with value <code>v1.</code> followed by base64url(nonce), a period and base64url(signature). Use canonical unpadded encoding. The complete value is 175 ASCII bytes. Never log or index it.
+3. The server MUST reject duplicate or malformed fields, unknown or stale challenges, future issuance times and mismatches with the stored context. It MUST reconstruct the input from verified credentials, the actual peer certificate where applicable and the server record. Check that the PIV pin is current and unrevoked. Verify ES384 and atomically consume the outstanding challenge with the primary replay or enrollment transaction before granting access. Reject races and storage failures.
+
+Concatenate the ASCII string <code>Keris-PIV-v1</code>, a zero byte, the one-byte action tag below, the raw nonce, the issuance time as eight big-endian bytes and the PIV public key's 32-byte SHA-256 JWK thumbprint ([[!RFC7638]]). Append a separate 64-byte SHA-512 digest of each listed input in order. Compact tokens and statements are their exact ASCII encodings without the authorization scheme. The CSR and certificate are DER.
+
+<div class="table-scroll" role="region" aria-label="PIV action tags" tabindex="0">
+<table class="data">
+  <caption>PIV countersignature inputs</caption>
+  <thead><tr><th>Tag</th><th>Operation</th><th>Inputs in order</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Enrollment</td><td>Signed enrollment statement, device proof token, CSR</td></tr>
+    <tr><td>2</td><td>Renewal</td><td>Signed renewal statement, device proof token, CSR</td></tr>
+    <tr><td>3</td><td>Direct privileged request</td><td>Sudo token, mTLS leaf</td></tr>
+    <tr><td>4</td><td>Exchanged privileged request</td><td>Access token, exact verified device signature base ([[!RFC9421]]), mTLS leaf</td></tr>
+  </tbody>
+</table>
+</div>
+
+Use ES384 over the complete input. Apply SHA-384 exactly once. Encode the signature as the 48-byte unsigned big-endian R followed by the 48-byte unsigned big-endian S, as in [[!RFC7518]]. A hardware provider returning DER MUST convert to this format.
+
 # Encrypted payload profile (`epy`) # {#encrypted-payload}
 
 Private claims travel as the `epy` claim: a compact JWE [[!RFC7516]] encrypted to the server with HPKE-1 ([[!RFC9180]], [[!JOSE-HPKE]]) in PSK mode, nested inside the signed token.
@@ -990,7 +1028,7 @@ A deployment that wants a central issuer can exchange a sudo token for a single-
   <figcaption>One approval, one token, one request.</figcaption>
 </figure>
 
-Step 1 is the only user prompt. The sudo key signs the exchange request, and the device key signs the privileged request itself.
+Without additional enterprise policy, step 1 is the only user prompt. The sudo key signs the exchange request, and the device key signs the privileged request itself.
 
 ## Sudo token for the exchange ## {#token-exchange-sudo-token-for-the-exchange}
 

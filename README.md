@@ -19,7 +19,7 @@ Developer authentication for Elide Cloud: tokens signed with a developer's SSH k
 | `keris_verifier` | The server side. Depends on `keris_core` only and contains no signing code. Verifies device tokens, direct-form sudo tokens and enrollment statements in both forms, with the mTLS certificate binding, and, with the `ssh` feature, SSH tokens for every allowed SSH key type, DPoP-bound SSH tokens with their proofs included; ML-DSA-87 runs through the pure-Rust `ml-dsa` crate or, with the `aws-lc` feature on targets other than WASM, through AWS-LC. The `es384` feature adds the `ES384+ML-DSA-87` composite, the `epy` feature opens the `epy` claim of a verified device token, the `key-set` feature verifies the signed server key set against the root keys the caller ships, and the `access` feature verifies access tokens and the HTTP message signature on the request each one authorizes. |
 | `keris_minter` | The client side: builders for every client-minted token, with two-step signing for hardware keys and SSH agents. Depends on `keris_core` only. It also signs the request an access token is used on (RFC 9421), with the same two steps. The `epy` feature seals private claims into a device token with HPKE-1. The `software-keys` feature adds software keys for tests; never enable it in a release build. |
 | `keris_issuer` | Server-side issuance: accepting enrollments, exchanging sudo tokens for access tokens, and publishing the root-signed server key set. Builds on `keris_verifier`. |
-| `keris_cli` | The `keris` binary: `keris verify`, `keris mint` and `keris issue`. Native only. |
+| `keris_cli` | Native `keris` and `git-keris` commands. |
 
 Every library crate builds for `wasm32-unknown-unknown`, the target of browsers and Cloudflare Workers, and CI keeps it so.
 
@@ -27,7 +27,7 @@ Every library crate builds for `wasm32-unknown-unknown`, the target of browsers 
 
 ## CLI
 
-Build with `cargo build -p keris_cli --release`. The binary is `target/release/keris`.
+Build with `cargo build -p keris_cli --release`. The binaries are `target/release/keris` and `target/release/git-keris`.
 Run `keris mint --help`, `keris verify --help`, or `keris issue --help` for arguments and input formats.
 
 On macOS 26 with a Secure Enclave and the macOS 26 Swift toolchain installed:
@@ -50,6 +50,41 @@ For encrypted claims, pipe the enrollment response to
 `keris keys seal-enrollment --key se:device.key --out enrollment.sealed`. Pass the sealed file to
 `keris mint device --enrollment` with `--epy` and `--server-key`. A sudo signature requires user presence.
 Software client keys require an explicit test build with `--features insecure-test-keys` and `--backend test`.
+
+A YubiKey can hold the classical half of a device or sudo key as P-384, paired with a Secure Enclave ML-DSA-87 key
+(`ES384+ML-DSA-87`). Generate the key on the token first, for example with
+`ykman piv keys generate --algorithm ECCP384 --pin-policy never --touch-policy never 82 -`. Keris refuses imported
+keys and never writes to the token. Then adopt the slot and use the key file as `piv:<file>`:
+
+```sh
+keris keys create --role device --backend piv --slot 82 --out device.key
+keris mint device --key piv:device.key --sub github:171284 --aud https://api.elide.cloud
+```
+
+Set `KERIS_PIV_PIN` when the slot's PIN policy asks for a PIN. A sudo key needs a slot with touch policy `always` or
+`cached`, or PIN policy `always`.
+
+For [enterprise PIV approval](#enterprise-piv-approval), keep the device and sudo keys in the Secure Enclave and use
+the YubiKey only to approve. Generate a P-384 key with PIN policy `always` and touch policy `always`, adopt it once,
+and register the printed public key and attestation certificate with the enterprise:
+
+```sh
+ykman piv keys generate --algorithm ECCP384 --pin-policy always --touch-policy always 82 -
+keris keys create --role approval --slot 82 --out approval.key
+```
+
+Each approval answers one server challenge, asks for the PIN and waits for a touch. The PIN prompt is hidden, on
+the terminal or in a system dialog when there is none; set `KERIS_PIV_PIN` to skip it in scripts. Send the printed value in the
+`Keris-PIV` field, once:
+
+```sh
+keris mint sudo … | keris mint piv --key piv:approval.key --action sudo \
+  --nonce "$NONCE" --issued-at "$ISSUED_AT" --client-cert device.crt
+```
+
+`--action enroll` and `renew` take `--statement`, `--device-token` and `--csr`. `--action access` takes the access
+token, `--client-cert` and `--signature-base`, a file holding exactly the `signature_base` that `keris mint request`
+prints.
 
 For token exchange, pipe `keris mint sudo --exchange` to `keris mint exchange`, then to
 `keris issue exchange`. The policy file binds the allowed scopes to one account and resource:
@@ -169,3 +204,103 @@ blocking operation away from transport event loops. The Windows user is the
 local security boundary. Provider selection alone is insufficient for remote
 attestation. The ML-DSA-87 component and enrollment evidence are separate
 requirements before granting developer writes.
+
+### Enterprise PIV approval
+
+Use the [optional enterprise PIV profile](https://elide-dev.github.io/keris/#enterprise-piv)
+when a second, independent hardware key must approve enrollment, renewal and
+each privileged request. Tier 3 sessions keep their ordinary device authentication.
+Losing the token does not revoke existing machine access. Revoke the enrollment
+and sessions explicitly when reporting a loss.
+
+For the Mac provider, implement `keris_minter::PivSigner` on the approved P-384
+slot. Require a fresh PIN and touch per operation. The Secure Enclave device
+and sudo keys stay distinct from the PIV key. The minter calls `sign_es384`
+with the full input. Hash once for a digest-only API. Convert a DER result
+to 96-byte big-endian R || S. Return cancellation as a signer error.
+
+1. Obtain a single-use server challenge and finish the ordinary credentials.
+2. Build the corresponding `keris_core::piv::Action`. For exchanged requests,
+   pass the bytes from `UnsignedRequestSignature::signature_base()`.
+3. Send the result of `keris_minter::piv_field` in one sensitive `Keris-PIV`
+   field. Never reuse it across retries.
+4. On the server, enable `keris_verifier/es384`. After verifying the primary
+   credentials and enterprise policy, call `keris_verifier::piv::verify` with
+   the trusted pin, outstanding challenge and action rebuilt from the actual
+   request. Commit challenge consumption, primary replay checks and any pin
+   changes together. A missing field is a denial on a protected operation.
+
+The embedding service owns attestation, policy selection and durable state.
+Existing Core verification APIs do not enable this extension automatically.
+The [cross-language fixtures](vectors/enterprise-piv.json) include input bytes,
+SHA-384 digests and independently generated signatures for all four operations.
+
+```sh
+cargo test --locked -p keris_verifier --features es384 --test piv
+```
+
+### YubiKey PIV signing
+
+Enable `keris_minter/piv` and call `keris_minter::piv::PivDevice`. It produces the ES384 half of a composite
+device key from a P-384 key in a PIV slot, over Keris's own small PIV client: no Yubico software is needed.
+`PcscCard` reaches the token through the system PC/SC service on macOS and Windows. On other platforms, implement
+the one-method `Transport` trait over your smart card stack.
+
+An administrator generates the key on the token. `adopt` accepts only a P-384 key that the token generated, as the
+slot metadata reports it, or on firmware before 5.3 the slot's attestation certificate. It then requires a signature
+over a fresh challenge. Persist the serial number, slot and public JWK; use `restore` and `sign_device` afterwards.
+Every signature is verified against the pinned public key before it is returned. Keris never handles the management
+key and never writes to the token. `attestation` returns the slot's attestation certificate as enrollment evidence;
+checking its chain to the Yubico root is the issuer's task.
+
+For [enterprise PIV approval](#enterprise-piv-approval), wrap the device in `PivApprover`, which implements
+`PivSigner`. It accepts only a slot with PIN policy `always` and touch policy `always`, checks that again before
+each signature, and asks your callback for the PIN every time. Use a token that holds no device or sudo key:
+
+```sh
+ykman piv keys generate --algorithm ECCP384 --pin-policy always --touch-policy always 82 -
+```
+
+Run the hardware test against a slot that already holds a generated P-384 key. It only signs, and on a slot with
+the approval policy it also mints a `Keris-PIV` field, which needs a touch.
+
+```sh
+KERIS_PIV_SLOT=82 KERIS_PIV_PIN=… cargo test -p keris_minter --features piv --lib yubikey -- --ignored
+```
+
+### Apple Secure Enclave signing
+
+On macOS, enable `keris_minter/secure-enclave` and call `keris_minter::enclave`. `EnclaveDevice` holds both halves
+of an `ES256+ML-DSA-87` device or sudo key in the Secure Enclave and implements `CompositeSigner`; a sudo key asks
+for Touch ID or the account password on every signature. `EnclaveKey` is a P-256 key for DPoP, `EnclaveMlDsaKey` is
+the ML-DSA-87 half beside a PIV or other classical key, and `EnclaveSealer` seals local state to this Mac.
+
+A one-shot Swift process calls CryptoKit; the script is embedded in the crate. It needs macOS 26 and the Swift
+toolchain. Keys are opaque handles that only this Mac's Secure Enclave can use, so no keychain entitlement is
+required. Persist the handles and public keys. The Rust side verifies each ES256 signature against the pinned
+public key. The hardware test creates throwaway keys and does not prompt.
+
+```sh
+cargo test -p keris_minter --features secure-enclave --lib secure_enclave -- --ignored
+```
+
+## Renew a GitHub SSH certificate
+
+Install `git-keris` from the native release on your PATH. The Engineering
+pilot also requires the separately installed `keris-ssh-renew` helper in
+the same directory and an enrolled WSL device. Configure your GitHub
+username once, then run the renewal command from any directory.
+
+```sh
+git config --global keris.githubUser YOUR_GITHUB_USERNAME
+git keris renew
+```
+
+Approve the Windows Hello prompt. The helper verifies
+and installs the certificate. Repository settings cannot override the
+username. The command runs only when invoked.
+
+The default workspace is `elide-dev`. Select a workspace per request with
+`git keris renew --tenant GITHUB_ORG`. This selects a tenant authorization
+policy for the short-lived SSH certificate. Device credentials remain
+unchanged. The current Engineering helper only enables `elide-dev`.
