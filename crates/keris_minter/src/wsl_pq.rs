@@ -1,5 +1,5 @@
 //! Fallback for Windows TPMs without native ML-DSA-87.
-use super::{HOST, UnsignedCompositeToken, invalid};
+use super::{UnsignedCompositeToken, invalid};
 use base64ct::{Base64, Encoding as _};
 use keris_core::{Algorithm, MlDsa87PublicJwk, TokenType};
 use ml_dsa::{ExpandedSigningKey, MlDsa87, Seed};
@@ -17,7 +17,31 @@ pub struct WrappedDeviceKey {
 }
 
 fn call(handle: u128, blob: Option<&[u8; 256]>, out: &mut [u8]) -> io::Result<()> {
-  let mut child = Command::new(HOST)
+  #[cfg(not(test))]
+  let mut host = Command::new(super::HOST);
+  // Exercise the same binary pipes on CI without provisioning any hardware.
+  #[cfg(test)]
+  let mut host = {
+    let mut cmd = Command::new("/bin/sh");
+    cmd.args([
+      "-c",
+      r#"
+      read -r op && read -r id || exit 1
+      case "$op" in
+        create) head -c 256 /dev/zero ;;
+        open) read -r wrapped && test "${#wrapped}" = 344 || exit 1
+              case "$id" in
+                *02) head -c 33 /dev/zero ;;
+                *03) head -c 31 /dev/zero ;;
+                *) head -c 32 /dev/zero ;;
+              esac ;;
+        *) exit 1 ;;
+      esac
+    "#,
+    ]);
+    cmd
+  };
+  let mut child = host
     .env_clear()
     .env("PATH", "/usr/bin:/bin")
     .args(["-NoProfile", "-NonInteractive", "-Command", include_str!("wsl_pq.ps1")])
@@ -94,6 +118,24 @@ impl WrappedDeviceKey {
 mod tests {
   use super::*;
   use keris_core::{CompositeKeyId, KeyRole};
+
+  #[test]
+  fn round_trip_and_reject_bad_response_lengths() {
+    let device = WrappedDeviceKey::create(1).unwrap();
+    let saved = WrappedDeviceKey::restore(1, *device.wrapped(), device.public_key().clone());
+    let jwt = UnsignedCompositeToken::new(
+      TokenType::Device,
+      Algorithm::Es384MlDsa87,
+      CompositeKeyId::new(KeyRole::Device, [0; 32]),
+      "header.payload".into(),
+    );
+    let sig = saved.sign_device(&jwt).unwrap();
+    assert_eq!(sig.len(), 4627);
+    assert_eq!(device.sign_device(&jwt).unwrap(), sig);
+    for handle in [2, 3] {
+      assert!(WrappedDeviceKey::create(handle).is_err());
+    }
+  }
 
   #[test]
   fn reject_wrong_profiles_before_opening_tpm() {
