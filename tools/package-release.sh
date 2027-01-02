@@ -22,11 +22,24 @@ case "$platform" in
     esac
     host=$(rustc -vV | sed -n 's/^host: //p')
     [[ $host == "$target" ]] || { echo "Expected native runner $target, got $host" >&2; exit 1; }
-    cargo build --release --locked -p keris_cli --bin keris --no-default-features \
+    cargo build --release --locked -p keris_cli --bins --no-default-features \
       --target "$target" --message-format=json-render-diagnostics > "$stage/build.jsonl"
     binary=$(jq -s -er '[.[] | select(.reason == "compiler-artifact" and .target.name == "keris") | .executable | strings] | last' "$stage/build.jsonl")
     cp "$binary" "$payload/keris"
     "$payload/keris" --version | grep -Fx "keris $version"
+    git_binary=$(jq -s -er '[.[] | select(.reason == "compiler-artifact" and .target.name == "git-keris") | .executable | strings] | last' "$stage/build.jsonl")
+    cp "$git_binary" "$payload/git-keris"
+    # Exercise Git discovery and delegation without contacting an issuer.
+    mkdir "$stage/test-bin"
+    cp "$payload/git-keris" "$stage/test-bin/"
+    printf '%s\n' '#!/bin/sh' 'test "$#" = 2 && test "$1" = --delegate && test "$2" = test-user' > "$stage/test-bin/keris-ssh-renew"
+    chmod +x "$stage/test-bin/keris-ssh-renew"
+    (
+      export PATH="$stage/test-bin:$PATH" GIT_CONFIG_GLOBAL="$stage/test.gitconfig"
+      git config --global keris.githubUser test-user
+      git keris -h | grep -Fx "Usage: git keris renew"
+      git keris renew
+    )
     ;;
   wasm32-unknown-unknown|wasm32-wasip1)
     cargo build --release --locked --target "$platform" --lib \

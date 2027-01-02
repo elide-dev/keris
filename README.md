@@ -19,7 +19,7 @@ Developer authentication for Elide Cloud: tokens signed with a developer's SSH k
 | `keris_verifier` | The server side. Depends on `keris_core` only and contains no signing code. Verifies device tokens, direct-form sudo tokens and enrollment statements in both forms, with the mTLS certificate binding, and, with the `ssh` feature, SSH tokens for every allowed SSH key type, DPoP-bound SSH tokens with their proofs included; ML-DSA-87 runs through the pure-Rust `ml-dsa` crate or, with the `aws-lc` feature on targets other than WASM, through AWS-LC. The `es384` feature adds the `ES384+ML-DSA-87` composite, the `epy` feature opens the `epy` claim of a verified device token, the `key-set` feature verifies the signed server key set against the root keys the caller ships, and the `access` feature verifies access tokens and the HTTP message signature on the request each one authorizes. |
 | `keris_minter` | The client side: builders for every client-minted token, with two-step signing for hardware keys and SSH agents. Depends on `keris_core` only. It also signs the request an access token is used on (RFC 9421), with the same two steps. The `epy` feature seals private claims into a device token with HPKE-1. The `software-keys` feature adds software keys for tests; never enable it in a release build. |
 | `keris_issuer` | Server-side issuance: accepting enrollments, exchanging sudo tokens for access tokens, and publishing the root-signed server key set. Builds on `keris_verifier`. |
-| `keris_cli` | The `keris` binary: `keris verify`, `keris mint` and `keris issue`. Native only. |
+| `keris_cli` | Native `keris` and `git-keris` commands. |
 
 Every library crate builds for `wasm32-unknown-unknown`, the target of browsers and Cloudflare Workers, and CI keeps it so.
 
@@ -27,7 +27,7 @@ Every library crate builds for `wasm32-unknown-unknown`, the target of browsers 
 
 ## CLI
 
-Build with `cargo build -p keris_cli --release`. The binary is `target/release/keris`.
+Build with `cargo build -p keris_cli --release`. The binaries are `target/release/keris` and `target/release/git-keris`.
 Run `keris mint --help`, `keris verify --help`, or `keris issue --help` for arguments and input formats.
 
 On macOS 26 with a Secure Enclave and the macOS 26 Swift toolchain installed:
@@ -169,3 +169,19 @@ blocking operation away from transport event loops. The Windows user is the
 local security boundary. Provider selection alone is insufficient for remote
 attestation. The ML-DSA-87 component and enrollment evidence are separate
 requirements before granting developer writes.
+
+## Renew a GitHub SSH certificate
+
+Install `git-keris` from the native release on your PATH. The Engineering
+pilot also requires the separately installed `keris-ssh-renew` helper in
+the same directory and an enrolled WSL device. Configure your GitHub
+username once, then run the renewal command from any directory.
+
+```sh
+git config --global keris.githubUser YOUR_GITHUB_USERNAME
+git keris renew
+```
+
+Approve the browser request and Windows Hello prompt. The helper verifies
+and installs the certificate. Repository settings cannot override the
+username. The command runs only when invoked.
