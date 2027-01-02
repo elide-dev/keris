@@ -34,6 +34,10 @@ base64ct.workspace = true
 getrandom.workspace = true
 zeroize = { workspace = true, features = ["alloc"] }
 
+# `se:` and `piv:` client keys: the Secure Enclave and YubiKey PIV providers.
+[target.'cfg(target_os = "macos")'.dependencies]
+keris_minter = { workspace = true, features = ["secure-enclave", "piv"] }
+
 [dev-dependencies]
 assert_cmd.workspace = true
 serde_json.workspace = true
