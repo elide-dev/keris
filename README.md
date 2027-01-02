@@ -238,7 +238,6 @@ SHA-384 digests and independently generated signatures for all four operations.
 ```sh
 cargo test --locked -p keris_verifier --features es384 --test piv
 ```
-||||||| Stash base
 
 ### YubiKey PIV signing
 
