@@ -105,7 +105,7 @@ Each [GitHub Release](https://github.com/elide-dev/keris/releases) includes five
 
 | Archive suffix | Contents |
 | --- | --- |
-| `linux-amd64`, `macos-arm64` | Native `keris` CLI. Extract the archive and run `./keris --version`. |
+| `linux-amd64`, `linux-arm64`, `macos-arm64` | Native `keris` and `git-keris` commands. Extract the archive, run `./keris --version`, and put both on your `PATH`. |
 | `wasm32-unknown-unknown`, `wasm32-wasip1` | Rust libraries for the target, with their compiled dependencies. The release bundles are built for use with a Linux AMD64 compiler host. Match the compiler recorded in `rustc-version.txt`, install the named Rust target, and pass the bundle and its `deps/` directory as dependency search paths to rustc. See [the link check](tools/release-consumer.rs). |
 | `wasm-js` | ES module, WebAssembly binary, and TypeScript declarations for browsers and JS runtimes with WebAssembly. |
 
