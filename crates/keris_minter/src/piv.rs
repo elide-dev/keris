@@ -2,7 +2,7 @@
 //!
 //! Keris adopts a slot whose key an administrator generated on the token. It never handles
 //! the management key, never writes to the token and never sees private key bytes. The
-//! protocol runs over any [`Transport`]; [`PcscCard`] is the system PC/SC one on macOS and
+//! protocol runs over any [`Transport`]; `PcscCard` is the system PC/SC one on macOS and
 //! Windows.
 //!
 //! [`PivApprover`] is the [`PivSigner`] of the enterprise PIV approval profile: an
@@ -581,6 +581,8 @@ mod system {
 }
 
 #[cfg(test)]
+// Miri skips the signing tests, which are the only users of the software card.
+#[cfg_attr(miri, allow(dead_code, unused_imports))]
 mod tests {
   use super::*;
   use p384::ecdsa::{SigningKey, signature::hazmat::PrehashSigner as _};

@@ -335,6 +335,7 @@ impl EnclaveSealer {
 }
 
 #[cfg(test)]
+#[cfg_attr(miri, allow(dead_code, unused_imports))]
 mod tests {
   use super::*;
   use crate::{TokenType, UnsignedCompositeToken};
