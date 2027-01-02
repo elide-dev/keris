@@ -120,6 +120,7 @@ mod tests {
   use keris_core::{CompositeKeyId, KeyRole};
 
   #[test]
+  #[cfg(not(miri))] // Miri cannot spawn the pipe fixture.
   fn round_trip_and_reject_bad_response_lengths() {
     let device = WrappedDeviceKey::create(1).unwrap();
     let saved = WrappedDeviceKey::restore(1, *device.wrapped(), device.public_key().clone());
