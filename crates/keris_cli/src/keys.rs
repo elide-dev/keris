@@ -152,6 +152,8 @@ pub(crate) fn approve(
   action: &keris_core::piv::Action,
   challenge: keris_core::piv::Challenge,
 ) -> CliResult<String> {
+  #[cfg(not(target_os = "macos"))]
+  let _ = (action, challenge);
   match key {
     #[cfg(target_os = "macos")]
     KeyRef::Piv(path) => crate::enclave::approve(path, action, challenge),

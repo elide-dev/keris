@@ -37,6 +37,14 @@ impl Reply {
 fn invoke(operation: &str, flags: &str, fields: [&[u8]; 6]) -> io::Result<Reply> {
   let mut command = Command::new("/usr/bin/swift");
   command.args(["-e", include_str!("enclave.swift")]);
+  // The helper gets no secrets from this process's environment, such as a PIN, and no
+  // variables that redirect the toolchain.
+  command.env_clear().env("PATH", "/usr/bin:/bin");
+  for name in ["HOME", "TMPDIR", "USER"] {
+    if let Some(value) = std::env::var_os(name) {
+      command.env(name, value);
+    }
+  }
   #[cfg(test)]
   if let Some(mock) = tests::fixture() {
     command = mock;

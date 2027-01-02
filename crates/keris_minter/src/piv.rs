@@ -533,17 +533,36 @@ mod system {
       self.serial
     }
 
-    /// Lock the card for one operation. Other programs wait until the session is dropped.
+    /// Lock the card for one operation. Other programs wait until the session is dropped,
+    /// which resets the card so that a verified PIN does not outlive the session.
     ///
     /// # Errors
     /// Fails when the card was removed or the lock cannot be taken.
     pub fn session(&mut self) -> Result<PcscSession<'_>, PivError> {
-      Ok(PcscSession(self.card.transaction().map_err(io::Error::other)?))
+      // A session that ended, here or in another program, reset the card: acknowledge that.
+      self
+        .card
+        .reconnect(
+          pcsc::ShareMode::Shared,
+          pcsc::Protocols::ANY,
+          pcsc::Disposition::LeaveCard,
+        )
+        .map_err(io::Error::other)?;
+      Ok(PcscSession(Some(self.card.transaction().map_err(io::Error::other)?)))
     }
   }
 
   /// An exclusive transaction with a [`PcscCard`].
-  pub struct PcscSession<'a>(pcsc::Transaction<'a>);
+  pub struct PcscSession<'a>(Option<pcsc::Transaction<'a>>);
+
+  impl Drop for PcscSession<'_> {
+    fn drop(&mut self) {
+      if let Some(transaction) = self.0.take() {
+        // On failure the transaction is dropped, which still ends it.
+        let _ = transaction.end(pcsc::Disposition::ResetCard);
+      }
+    }
+  }
 
   impl fmt::Debug for PcscSession<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -554,7 +573,8 @@ mod system {
   impl Transport for PcscSession<'_> {
     fn transmit(&mut self, command: &[u8]) -> io::Result<Vec<u8>> {
       let mut buffer = [0u8; pcsc::MAX_BUFFER_SIZE];
-      let reply = self.0.transmit(command, &mut buffer).map_err(io::Error::other)?;
+      let transaction = self.0.as_ref().ok_or_else(|| io::Error::other("session ended"))?;
+      let reply = transaction.transmit(command, &mut buffer).map_err(io::Error::other)?;
       Ok(reply.to_vec())
     }
   }
