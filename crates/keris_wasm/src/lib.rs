@@ -74,7 +74,7 @@ pub fn verify_device_mtls(
   let invalid = || JsError::new("invalid enterprise device identity");
   let key = CompositePublicKey::from_json(pinned_key.as_bytes()).map_err(|_| invalid())?;
   match (platform, key.ec().crv()) {
-    ("piv", Curve::P384) | ("apple-secure-enclave", Curve::P256) => {}
+    ("piv" | "tpm2", Curve::P384) | ("apple-secure-enclave", Curve::P256) => {}
     _ => return Err(invalid()),
   }
   let pin = PinnedKey {
