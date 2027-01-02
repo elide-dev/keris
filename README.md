@@ -145,3 +145,27 @@ Keys, claims, Ed25519 signatures and the `epy` ciphertext are deterministic. ECD
 The keys in the vectors are derived from fixed public seeds. They are test keys only and must never be trusted by a server.
 
 The vectors were generated from the specification's rules, not by a reference implementation. The `epy` vector is sealed by an HPKE-1 implementation written in the script from RFC 9180 with only `cryptography`'s ECDH, HMAC and AES-GCM, which first checks itself against the HPKE-1 example of draft-ietf-jose-hpke-encrypt-22. The token exchange vectors (the signed server key set, the access token and the signed request) are made the same way: the script builds the RFC 9421 signature base itself rather than through an HTTP message signature library.
+
+### Windows TPM signing from WSL
+
+Linux embedders such as Banda can enable `keris_minter/wsl-tpm` and call
+`keris_minter::wsl::TpmDevice`. A one-shot Windows PowerShell process receives
+the request on stdin. It uses Microsoft Platform Crypto Provider for a
+non-exportable, signing-only P-384 key. The script is embedded in the crate.
+No Windows service, local agent or raw TPM device is required. Use a trusted
+WSL distribution with Windows interoperability and the system drive at /mnt/c.
+
+Run the hardware test explicitly on a Windows host with a capable TPM.
+
+```sh
+cargo test -p keris_minter --features wsl-tpm --lib windows_tpm -- --ignored
+```
+
+The test uses a temporary key. During enrollment, generate a random 128-bit
+handle, call `create` once and persist the handle and public JWK. For subsequent
+tokens, use `restore` and `sign_device` on an unsigned ES384 composite token.
+The Rust side verifies the signature and checks the pinned public key. Run this
+blocking operation away from transport event loops. The Windows user is the
+local security boundary. Provider selection alone is insufficient for remote
+attestation. The ML-DSA-87 component and enrollment evidence are separate
+requirements before granting developer writes.

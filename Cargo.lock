@@ -844,6 +844,7 @@ dependencies = [
  "keris_core",
  "ml-dsa",
  "p256",
+ "p384",
  "serde_json",
  "sha2",
  "thiserror",
@@ -877,6 +878,7 @@ dependencies = [
 name = "keris_wasm"
 version = "0.1.0"
 dependencies = [
+ "keris_core",
  "keris_verifier",
  "wasm-bindgen",
 ]

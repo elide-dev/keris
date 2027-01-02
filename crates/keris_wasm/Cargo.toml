@@ -15,7 +15,8 @@ test = false
 doctest = false
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
-keris_verifier = { workspace = true, features = ["ssh"] }
+keris_core.workspace = true
+keris_verifier = { workspace = true, features = ["ssh", "es384"] }
 wasm-bindgen.workspace = true
 
 [lints]

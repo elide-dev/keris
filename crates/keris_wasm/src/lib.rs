@@ -48,3 +48,47 @@ pub fn verify_ssh_bearer(
     .map_err(|_| invalid())?;
   Ok(verified.claims().sub.to_string())
 }
+
+/// Verify a reusable enterprise device token against a live, trusted enrollment.
+/// The caller must validate the TLS client chain and supply the actual peer DER,
+/// trusted account, pin, expiration and platform policy. Never pass revoked pins.
+///
+/// # Errors
+///
+/// Rejects single-use tokens, mismatched keys, expired pins and invalid signatures.
+#[wasm_bindgen(js_name = verifyDeviceMtls)]
+#[allow(clippy::too_many_arguments)]
+pub fn verify_device_mtls(
+  token: &str,
+  audience: &str,
+  now: u64,
+  subject: &str,
+  pinned_key: &str,
+  expires_at: u64,
+  platform: &str,
+  peer_der: &[u8],
+) -> Result<String, JsError> {
+  use keris_core::{CompositePublicKey, Curve};
+  use keris_verifier::{ClientCertificate, DeviceToken, PinnedKey};
+
+  let invalid = || JsError::new("invalid enterprise device identity");
+  let key = CompositePublicKey::from_json(pinned_key.as_bytes()).map_err(|_| invalid())?;
+  match (platform, key.ec().crv()) {
+    ("piv" | "tpm2", Curve::P384) | ("apple-secure-enclave", Curve::P256) => {}
+    _ => return Err(invalid()),
+  }
+  let pin = PinnedKey {
+    key: &key,
+    sub: subject.parse().map_err(|_| invalid())?,
+    expires_at,
+    revoked: false,
+  };
+  let peer = ClientCertificate::from_der(peer_der).map_err(|_| invalid())?;
+  let context = Context::new(now, audience).with_client_certificate(&peer);
+  let verified = DeviceToken::parse(token)
+    .and_then(|parsed| parsed.verify(&pin, &context))
+    .map_err(|_| invalid())?
+    .into_reusable()
+    .map_err(|_| invalid())?;
+  Ok(verified.claims().sub.to_string())
+}
