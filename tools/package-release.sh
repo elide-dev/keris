@@ -32,13 +32,14 @@ case "$platform" in
     # Exercise Git discovery and delegation without contacting an issuer.
     mkdir "$stage/test-bin"
     cp "$payload/git-keris" "$stage/test-bin/"
-    printf '%s\n' '#!/bin/sh' 'test "$#" = 2 && test "$1" = --delegate && test "$2" = test-user' > "$stage/test-bin/keris-ssh-renew"
+    printf '%s\n' '#!/bin/sh' 'test "$#" = 3 && test "$1" = --device && test "$2" = test-user && test "$3" = "$EXPECTED_TENANT"' > "$stage/test-bin/keris-ssh-renew"
     chmod +x "$stage/test-bin/keris-ssh-renew"
     (
       export PATH="$stage/test-bin:$PATH" GIT_CONFIG_GLOBAL="$stage/test.gitconfig"
       git config --global keris.githubUser test-user
-      git keris -h | grep -Fx "Usage: git keris renew"
-      git keris renew
+      git keris -h | grep -Fx "Usage: git keris renew [--tenant GITHUB_ORG]"
+      EXPECTED_TENANT=elide-dev git keris renew
+      EXPECTED_TENANT=second-org git keris renew --tenant second-org
     )
     ;;
   wasm32-unknown-unknown|wasm32-wasip1)

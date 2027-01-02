@@ -4,9 +4,10 @@ use std::env;
 use std::io::{self, Write};
 use std::process::{Command, ExitCode};
 
-const USAGE: &str = "Usage: git keris renew\nConfigure once with git config --global keris.githubUser USERNAME";
+const USAGE: &str =
+  "Usage: git keris renew [--tenant GITHUB_ORG]\nConfigure once with git config --global keris.githubUser USERNAME";
 
-fn renew() -> io::Result<()> {
+fn renew(tenant: &str) -> io::Result<()> {
   // Repository configuration must never select a delegate or a signing helper.
   let output = Command::new("git")
     .args(["config", "--global", "--get", "keris.githubUser"])
@@ -18,7 +19,9 @@ fn renew() -> io::Result<()> {
   }
   let helper = env::current_exe()?.with_file_name(format!("keris-ssh-renew{}", env::consts::EXE_SUFFIX));
   let mut command = Command::new(&helper);
-  command.args(["--delegate", user]);
+  command
+    .env_remove("ELIDE_CLOUD_ACCESS_TOKEN")
+    .args(["--device", user, tenant]);
   #[cfg(unix)]
   {
     use std::os::unix::process::CommandExt;
@@ -46,22 +49,33 @@ fn valid_login(user: &str) -> bool {
 
 fn main() -> ExitCode {
   let mut args = env::args_os().skip(1);
-  let arg = args.next();
-  if args.next().is_none() {
-    if arg.as_deref() == Some("renew".as_ref()) {
-      if let Err(error) = renew() {
-        let _ = writeln!(io::stderr(), "git keris: {error}");
-        return ExitCode::FAILURE;
-      }
-      return ExitCode::SUCCESS;
+  let action = args.next();
+  let option = args.next();
+  let value = args.next();
+  let tenant = match (
+    action.as_deref().and_then(|v| v.to_str()),
+    option.as_deref(),
+    value.as_deref(),
+    args.next(),
+  ) {
+    (Some("renew"), None, None, None) => "elide-dev",
+    (Some("renew"), Some(flag), Some(name), None) if flag == "--tenant" && name.to_str().is_some_and(valid_login) => {
+      name.to_str().unwrap_or_default()
     }
-    if arg.as_deref() == Some("-h".as_ref()) {
+    (Some("-h"), None, None, None) => {
       let _ = writeln!(io::stdout(), "{USAGE}");
       return ExitCode::SUCCESS;
     }
+    _ => {
+      let _ = writeln!(io::stderr(), "{USAGE}");
+      return ExitCode::from(2);
+    }
+  };
+  if let Err(error) = renew(tenant) {
+    let _ = writeln!(io::stderr(), "git keris: {error}");
+    return ExitCode::FAILURE;
   }
-  let _ = writeln!(io::stderr(), "{USAGE}");
-  ExitCode::from(2)
+  ExitCode::SUCCESS
 }
 
 #[test]

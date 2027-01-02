@@ -182,6 +182,11 @@ git config --global keris.githubUser YOUR_GITHUB_USERNAME
 git keris renew
 ```
 
-Approve the browser request and Windows Hello prompt. The helper verifies
+Approve the Windows Hello prompt. The helper verifies
 and installs the certificate. Repository settings cannot override the
 username. The command runs only when invoked.
+
+The default workspace is `elide-dev`. Select a workspace per request with
+`git keris renew --tenant GITHUB_ORG`. This selects a tenant authorization
+policy for the short-lived SSH certificate. Device credentials remain
+unchanged. The current Engineering helper only enables `elide-dev`.
