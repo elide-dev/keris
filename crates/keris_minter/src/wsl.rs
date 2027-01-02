@@ -110,7 +110,6 @@ impl TpmDevice {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use keris_core::{CompositeKeyId, KeyRole};
   use p384::ecdsa::{SigningKey, signature::Signer as _};
 
   std::thread_local! {
@@ -144,6 +143,7 @@ mod tests {
   #[test]
   #[cfg(not(miri))]
   fn cng_protocol_and_pin_binding() {
+    use keris_core::{CompositeKeyId, KeyRole};
     FIXTURE.set(true);
     TpmDevice::probe(1).unwrap();
     for handle in [2, 3, 4] {
