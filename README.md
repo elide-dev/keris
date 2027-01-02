@@ -169,3 +169,37 @@ blocking operation away from transport event loops. The Windows user is the
 local security boundary. Provider selection alone is insufficient for remote
 attestation. The ML-DSA-87 component and enrollment evidence are separate
 requirements before granting developer writes.
+
+### Enterprise PIV approval
+
+Use the [optional enterprise PIV profile](https://elide-dev.github.io/keris/#enterprise-piv)
+when a second, independent hardware key must approve enrollment, renewal and
+each privileged request. Tier 3 sessions keep their ordinary device authentication.
+Losing the token does not revoke existing machine access. Revoke the enrollment
+and sessions explicitly when reporting a loss.
+
+For the Mac provider, implement `keris_minter::PivSigner` on the approved P-384
+slot. Require a fresh PIN and touch per operation. The Secure Enclave device
+and sudo keys stay distinct from the PIV key. The minter calls `sign_es384`
+with the full input. Hash once for a digest-only API. Convert a DER result
+to 96-byte big-endian R || S. Return cancellation as a signer error.
+
+1. Obtain a single-use server challenge and finish the ordinary credentials.
+2. Build the corresponding `keris_core::piv::Action`. For exchanged requests,
+   pass the bytes from `UnsignedRequestSignature::signature_base()`.
+3. Send the result of `keris_minter::piv_field` in one sensitive `Keris-PIV`
+   field. Never reuse it across retries.
+4. On the server, enable `keris_verifier/es384`. After verifying the primary
+   credentials and enterprise policy, call `keris_verifier::piv::verify` with
+   the trusted pin, outstanding challenge and action rebuilt from the actual
+   request. Commit challenge consumption, primary replay checks and any pin
+   changes together. A missing field is a denial on a protected operation.
+
+The embedding service owns attestation, policy selection and durable state.
+Existing Core verification APIs do not enable this extension automatically.
+The [cross-language fixtures](vectors/enterprise-piv.json) include input bytes,
+SHA-384 digests and independently generated signatures for all four operations.
+
+```sh
+cargo test --locked -p keris_verifier --features es384 --test piv
+```

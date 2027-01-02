@@ -26,6 +26,7 @@
 
 pub mod base64url;
 pub mod claims;
+pub mod piv;
 
 mod alg;
 mod binding;

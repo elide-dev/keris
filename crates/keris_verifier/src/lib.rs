@@ -64,6 +64,8 @@ mod error;
 mod keyset;
 mod ml_dsa;
 mod mtls;
+#[cfg(feature = "es384")]
+pub mod piv;
 #[cfg(feature = "ssh")]
 mod ssh;
 #[cfg(feature = "ssh")]
