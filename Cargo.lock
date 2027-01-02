@@ -785,7 +785,7 @@ dependencies = [
 
 [[package]]
 name = "keris_cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "assert_cmd",
  "base64ct",
@@ -801,7 +801,7 @@ dependencies = [
 
 [[package]]
 name = "keris_core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64ct",
  "criterion",
@@ -820,7 +820,7 @@ dependencies = [
 
 [[package]]
 name = "keris_issuer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64ct",
  "keris_core",
@@ -836,7 +836,7 @@ dependencies = [
 
 [[package]]
 name = "keris_minter"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64ct",
  "ed25519-dalek",
@@ -855,7 +855,7 @@ dependencies = [
 
 [[package]]
 name = "keris_verifier"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aws-lc-rs",
  "ed25519-dalek",
@@ -877,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "keris_wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "keris_core",
  "keris_verifier",

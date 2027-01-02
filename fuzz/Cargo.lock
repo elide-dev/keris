@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "keris_core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64ct",
  "serde",
@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "keris_issuer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "keris_core",
  "keris_verifier",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "keris_verifier"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ed25519-dalek",
  "hpke",
