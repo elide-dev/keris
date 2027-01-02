@@ -511,20 +511,34 @@ mod system {
     /// Fails when the PC/SC service is unavailable or no such token is connected.
     pub fn open(serial: Option<u32>) -> Result<Self, PivError> {
       let context = pcsc::Context::establish(pcsc::Scope::User).map_err(io::Error::other)?;
-      for reader in context.list_readers_owned().map_err(io::Error::other)? {
-        let Ok(card) = context.connect(&reader, pcsc::ShareMode::Shared, pcsc::Protocols::ANY) else {
-          continue;
-        };
-        let mut found = Self { card, serial: 0 };
-        let Ok(number) = found.session().and_then(|mut session| select(&mut session)) else {
-          continue;
-        };
-        if serial.is_none_or(|wanted| wanted == number) {
-          found.serial = number;
-          return Ok(found);
+      let mut failure = None;
+      // Another program, such as the system's own PIV driver, may hold the card for a moment.
+      for _ in 0..15 {
+        failure = None;
+        for reader in context.list_readers_owned().map_err(io::Error::other)? {
+          let card = match context.connect(&reader, pcsc::ShareMode::Shared, pcsc::Protocols::ANY) {
+            Ok(card) => card,
+            Err(error) => {
+              failure = Some(io::Error::other(error));
+              continue;
+            }
+          };
+          let mut found = Self { card, serial: 0 };
+          match found.session().and_then(|mut session| select(&mut session)) {
+            Ok(number) if serial.is_none_or(|wanted| wanted == number) => {
+              found.serial = number;
+              return Ok(found);
+            }
+            Err(PivError::Transport(error)) => failure = Some(error),
+            _ => {}
+          }
         }
+        if failure.is_none() {
+          break;
+        }
+        std::thread::sleep(PAUSE);
       }
-      Err(PivError::NotFound)
+      Err(failure.map_or(PivError::NotFound, PivError::Transport))
     }
 
     /// Serial number of the connected token.
@@ -533,33 +547,58 @@ mod system {
       self.serial
     }
 
-    /// Lock the card for one operation. Other programs wait until the session is dropped,
-    /// which resets the card so that a verified PIN does not outlive the session.
+    /// Lock the card for one operation. Other programs wait until the session is dropped.
+    /// A session that presented a PIN resets the card when it ends, so that the PIN does not
+    /// stay verified for other programs.
     ///
     /// # Errors
     /// Fails when the card was removed or the lock cannot be taken.
     pub fn session(&mut self) -> Result<PcscSession<'_>, PivError> {
-      // A session that ended, here or in another program, reset the card: acknowledge that.
-      self
-        .card
-        .reconnect(
-          pcsc::ShareMode::Shared,
-          pcsc::Protocols::ANY,
-          pcsc::Disposition::LeaveCard,
-        )
-        .map_err(io::Error::other)?;
-      Ok(PcscSession(Some(self.card.transaction().map_err(io::Error::other)?)))
+      let transaction = begin(&mut self.card, 15).map_err(io::Error::other)?;
+      Ok(PcscSession {
+        transaction: Some(transaction),
+        verified: false,
+      })
+    }
+  }
+
+  const PAUSE: std::time::Duration = std::time::Duration::from_millis(200);
+
+  /// Starts a transaction, waiting out a card that another program holds or has just reset.
+  fn begin(card: &mut pcsc::Card, tries: u8) -> Result<pcsc::Transaction<'_>, pcsc::Error> {
+    // A reset, by a session that ended here or by another program, must be acknowledged.
+    let _ = card.reconnect(
+      pcsc::ShareMode::Shared,
+      pcsc::Protocols::ANY,
+      pcsc::Disposition::LeaveCard,
+    );
+    match (card.transaction2(), tries.checked_sub(1)) {
+      (Ok(transaction), _) => Ok(transaction),
+      (Err((card, _)), Some(tries)) => {
+        std::thread::sleep(PAUSE);
+        begin(card, tries)
+      }
+      (Err((_, error)), None) => Err(error),
     }
   }
 
   /// An exclusive transaction with a [`PcscCard`].
-  pub struct PcscSession<'a>(Option<pcsc::Transaction<'a>>);
+  pub struct PcscSession<'a> {
+    transaction: Option<pcsc::Transaction<'a>>,
+    verified: bool,
+  }
 
   impl Drop for PcscSession<'_> {
     fn drop(&mut self) {
-      if let Some(transaction) = self.0.take() {
+      if let Some(transaction) = self.transaction.take() {
+        // A PIN was presented: reset the card so that it does not stay verified.
+        let disposition = if self.verified {
+          pcsc::Disposition::ResetCard
+        } else {
+          pcsc::Disposition::LeaveCard
+        };
         // On failure the transaction is dropped, which still ends it.
-        let _ = transaction.end(pcsc::Disposition::ResetCard);
+        let _ = transaction.end(disposition);
       }
     }
   }
@@ -573,7 +612,12 @@ mod system {
   impl Transport for PcscSession<'_> {
     fn transmit(&mut self, command: &[u8]) -> io::Result<Vec<u8>> {
       let mut buffer = [0u8; pcsc::MAX_BUFFER_SIZE];
-      let transaction = self.0.as_ref().ok_or_else(|| io::Error::other("session ended"))?;
+      // VERIFY carries the PIN.
+      self.verified |= command.get(1) == Some(&0x20);
+      let transaction = self
+        .transaction
+        .as_ref()
+        .ok_or_else(|| io::Error::other("session ended"))?;
       let reply = transaction.transmit(command, &mut buffer).map_err(io::Error::other)?;
       Ok(reply.to_vec())
     }

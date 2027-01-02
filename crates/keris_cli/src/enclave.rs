@@ -94,9 +94,52 @@ pub(super) fn create(role: Role) -> CliResult<(Value, Value)> {
 fn pin() -> Option<String> {
   std::env::var(PIN).ok().filter(|pin| !pin.is_empty())
 }
+/// Asks for the PIN without echoing it: on the terminal when there is one, otherwise in a
+/// system dialog. The PIN never reaches an argument list or the shell history.
+fn prompt_pin() -> io::Result<String> {
+  use std::io::{BufRead as _, Write as _};
+  use std::process::{Command, Stdio};
+  let entered = if let Ok(tty) = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty") {
+    let echo = |setting: &str| -> io::Result<()> {
+      let status = Command::new("/bin/stty")
+        .arg(setting)
+        .stdin(tty.try_clone()?)
+        .status()?;
+      if status.success() {
+        Ok(())
+      } else {
+        Err(io::Error::other("cannot hide the PIN"))
+      }
+    };
+    (&tty).write_all(b"YubiKey PIV PIN: ")?;
+    echo("-echo")?;
+    let mut line = String::new();
+    let read = io::BufReader::new(tty.try_clone()?).read_line(&mut line);
+    let restored = echo("echo");
+    (&tty).write_all(b"\n")?;
+    read.and(restored)?;
+    line
+  } else {
+    let script = r#"text returned of (display dialog "Enter the YubiKey PIV PIN for Keris" default answer "" with title "Keris" with icon caution with hidden answer)"#;
+    let output = Command::new("/usr/bin/osascript")
+      .args(["-e", script])
+      .stderr(Stdio::null())
+      .output()?;
+    if !output.status.success() {
+      return Err(io::Error::other("PIN entry cancelled"));
+    }
+    String::from_utf8(output.stdout).map_err(io::Error::other)?
+  };
+  let entered = entered.trim_end_matches(['\r', '\n']);
+  if entered.is_empty() {
+    return Err(io::Error::other("PIN entry cancelled"));
+  }
+  Ok(entered.to_owned())
+}
 fn piv_error(error: PivError) -> CliError {
   let hint = match error {
     PivError::AuthenticationRequired => format!(": set {PIN}, or touch the token when it blinks"),
+    PivError::Transport(ref cause) => format!(": {cause}"),
     PivError::Key => ": generate a P-384 key in the slot first; imported keys are refused".to_owned(),
     _ => String::new(),
   };
@@ -141,8 +184,11 @@ fn slot_argument(slot: Option<&str>) -> CliResult<(&str, Slot)> {
 }
 /// The PIN for an approval, which every signature needs.
 fn approval_pin() -> io::Result<Vec<u8>> {
-  let pin = pin().ok_or_else(|| io::Error::other(format!("set {PIN}")))?;
-  files::warn("touch the YubiKey to approve");
+  let pin = match pin() {
+    Some(pin) => pin,
+    None => prompt_pin()?,
+  };
+  files::warn("touch the YubiKey when it blinks");
   Ok(pin.into_bytes())
 }
 
@@ -151,9 +197,9 @@ fn approval_pin() -> io::Result<Vec<u8>> {
 /// carries the slot's attestation certificate for provisioning. Nothing is written to the token.
 pub(super) fn create_approval(slot: Option<&str>) -> CliResult<(Value, Value)> {
   let (text, slot) = slot_argument(slot)?;
-  let pin = approval_pin().map_err(hardware)?;
   let nonce = u128::from_be_bytes(files::random()?);
   let mut card = PcscCard::open(None).map_err(piv_error)?;
+  let pin = approval_pin().map_err(hardware)?;
   let mut session = card.session().map_err(piv_error)?;
   let device = PivDevice::adopt(&mut session, slot, Some(&pin), nonce).map_err(piv_error)?;
   let evidence = Base64::encode_string(&device.attestation(&mut session).map_err(piv_error)?);

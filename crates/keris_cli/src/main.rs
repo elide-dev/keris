@@ -139,7 +139,7 @@ pub(crate) enum MintKind {
 /// Mint a Keris-PIV approval field with a YubiKey
 ///
 /// The enterprise PIV approval of an enrollment, a renewal or one privileged request, for a
-/// single-use server challenge. Needs the PIN in KERIS_PIV_PIN and a touch. Prints the field
+/// single-use server challenge. Asks for the PIN, unless KERIS_PIV_PIN holds it, and needs a touch. Prints the field
 /// value; never reuse it across retries.
 #[derive(Args, Debug)]
 pub(crate) struct MintPiv {
@@ -538,7 +538,7 @@ pub(crate) struct SealEnrollment {
 /// Writes the key file owner-only and prints the public key as JSON.
 #[derive(Args, Debug)]
 pub(crate) struct KeysCreate {
-  /// device, sudo, dpop, approval (a YubiKey PIV approval key; needs --slot and KERIS_PIV_PIN),
+  /// device, sudo, dpop, approval (a YubiKey PIV approval key; needs --slot; asks for the PIN unless KERIS_PIV_PIN holds it),
   /// issuer, root-es384, root-ml-dsa-87 or encryption
   #[usage(long)]
   role: Role,

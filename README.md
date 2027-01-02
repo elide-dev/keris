@@ -70,14 +70,15 @@ and register the printed public key and attestation certificate with the enterpr
 
 ```sh
 ykman piv keys generate --algorithm ECCP384 --pin-policy always --touch-policy always 82 -
-KERIS_PIV_PIN=… keris keys create --role approval --slot 82 --out approval.key
+keris keys create --role approval --slot 82 --out approval.key
 ```
 
-Each approval answers one server challenge, asks for the PIN and waits for a touch. Send the printed value in the
+Each approval answers one server challenge, asks for the PIN and waits for a touch. The PIN prompt is hidden, on
+the terminal or in a system dialog when there is none; set `KERIS_PIV_PIN` to skip it in scripts. Send the printed value in the
 `Keris-PIV` field, once:
 
 ```sh
-keris mint sudo … | KERIS_PIV_PIN=… keris mint piv --key piv:approval.key --action sudo \
+keris mint sudo … | keris mint piv --key piv:approval.key --action sudo \
   --nonce "$NONCE" --issued-at "$ISSUED_AT" --client-cert device.crt
 ```
 
