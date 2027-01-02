@@ -51,6 +51,41 @@ For encrypted claims, pipe the enrollment response to
 `keris mint device --enrollment` with `--epy` and `--server-key`. A sudo signature requires user presence.
 Software client keys require an explicit test build with `--features insecure-test-keys` and `--backend test`.
 
+A YubiKey can hold the classical half of a device or sudo key as P-384, paired with a Secure Enclave ML-DSA-87 key
+(`ES384+ML-DSA-87`). Generate the key on the token first, for example with
+`ykman piv keys generate --algorithm ECCP384 --pin-policy never --touch-policy never 82 -`. Keris refuses imported
+keys and never writes to the token. Then adopt the slot and use the key file as `piv:<file>`:
+
+```sh
+keris keys create --role device --backend piv --slot 82 --out device.key
+keris mint device --key piv:device.key --sub github:171284 --aud https://api.elide.cloud
+```
+
+Set `KERIS_PIV_PIN` when the slot's PIN policy asks for a PIN. A sudo key needs a slot with touch policy `always` or
+`cached`, or PIN policy `always`.
+
+For [enterprise PIV approval](#enterprise-piv-approval), keep the device and sudo keys in the Secure Enclave and use
+the YubiKey only to approve. Generate a P-384 key with PIN policy `always` and touch policy `always`, adopt it once,
+and register the printed public key and attestation certificate with the enterprise:
+
+```sh
+ykman piv keys generate --algorithm ECCP384 --pin-policy always --touch-policy always 82 -
+keris keys create --role approval --slot 82 --out approval.key
+```
+
+Each approval answers one server challenge, asks for the PIN and waits for a touch. The PIN prompt is hidden, on
+the terminal or in a system dialog when there is none; set `KERIS_PIV_PIN` to skip it in scripts. Send the printed value in the
+`Keris-PIV` field, once:
+
+```sh
+keris mint sudo … | keris mint piv --key piv:approval.key --action sudo \
+  --nonce "$NONCE" --issued-at "$ISSUED_AT" --client-cert device.crt
+```
+
+`--action enroll` and `renew` take `--statement`, `--device-token` and `--csr`. `--action access` takes the access
+token, `--client-cert` and `--signature-base`, a file holding exactly the `signature_base` that `keris mint request`
+prints.
+
 For token exchange, pipe `keris mint sudo --exchange` to `keris mint exchange`, then to
 `keris issue exchange`. The policy file binds the allowed scopes to one account and resource:
 
@@ -202,6 +237,51 @@ SHA-384 digests and independently generated signatures for all four operations.
 
 ```sh
 cargo test --locked -p keris_verifier --features es384 --test piv
+```
+
+### YubiKey PIV signing
+
+Enable `keris_minter/piv` and call `keris_minter::piv::PivDevice`. It produces the ES384 half of a composite
+device key from a P-384 key in a PIV slot, over Keris's own small PIV client: no Yubico software is needed.
+`PcscCard` reaches the token through the system PC/SC service on macOS and Windows. On other platforms, implement
+the one-method `Transport` trait over your smart card stack.
+
+An administrator generates the key on the token. `adopt` accepts only a P-384 key that the token generated, as the
+slot metadata reports it, or on firmware before 5.3 the slot's attestation certificate. It then requires a signature
+over a fresh challenge. Persist the serial number, slot and public JWK; use `restore` and `sign_device` afterwards.
+Every signature is verified against the pinned public key before it is returned. Keris never handles the management
+key and never writes to the token. `attestation` returns the slot's attestation certificate as enrollment evidence;
+checking its chain to the Yubico root is the issuer's task.
+
+For [enterprise PIV approval](#enterprise-piv-approval), wrap the device in `PivApprover`, which implements
+`PivSigner`. It accepts only a slot with PIN policy `always` and touch policy `always`, checks that again before
+each signature, and asks your callback for the PIN every time. Use a token that holds no device or sudo key:
+
+```sh
+ykman piv keys generate --algorithm ECCP384 --pin-policy always --touch-policy always 82 -
+```
+
+Run the hardware test against a slot that already holds a generated P-384 key. It only signs, and on a slot with
+the approval policy it also mints a `Keris-PIV` field, which needs a touch.
+
+```sh
+KERIS_PIV_SLOT=82 KERIS_PIV_PIN=… cargo test -p keris_minter --features piv --lib yubikey -- --ignored
+```
+
+### Apple Secure Enclave signing
+
+On macOS, enable `keris_minter/secure-enclave` and call `keris_minter::enclave`. `EnclaveDevice` holds both halves
+of an `ES256+ML-DSA-87` device or sudo key in the Secure Enclave and implements `CompositeSigner`; a sudo key asks
+for Touch ID or the account password on every signature. `EnclaveKey` is a P-256 key for DPoP, `EnclaveMlDsaKey` is
+the ML-DSA-87 half beside a PIV or other classical key, and `EnclaveSealer` seals local state to this Mac.
+
+A one-shot Swift process calls CryptoKit; the script is embedded in the crate. It needs macOS 26 and the Swift
+toolchain. Keys are opaque handles that only this Mac's Secure Enclave can use, so no keychain entitlement is
+required. Persist the handles and public keys. The Rust side verifies each ES256 signature against the pinned
+public key. The hardware test creates throwaway keys and does not prompt.
+
+```sh
+cargo test -p keris_minter --features secure-enclave --lib secure_enclave -- --ignored
 ```
 
 ## Renew a GitHub SSH certificate

@@ -7,6 +7,8 @@
 //!   with the `insecure-test-keys` feature accepts it, and every run that uses one says so on
 //!   standard error: the specification forbids enrolling software keys (section "Key storage").
 //! - `se:<file>` names a file holding Secure Enclave-wrapped key handles on macOS.
+//! - `piv:<file>` names a file that points at a YubiKey PIV slot holding the P-384 half, with
+//!   the ML-DSA-87 half in the Secure Enclave, on macOS. The PIN comes from `KERIS_PIV_PIN`.
 //!
 //! Server-side keys (the issuer's signing key, the key set roots, the `epy` encryption key) are
 //! software keys in files, as keris_issuer's `software-signer` feature provides them; a real
@@ -35,6 +37,8 @@ pub(crate) enum KeyRef {
   Test(PathBuf),
   /// `se:<file>`: a Secure Enclave key.
   SecureEnclave(PathBuf),
+  /// `piv:<file>`: a YubiKey PIV key paired with a Secure Enclave ML-DSA-87 key.
+  Piv(PathBuf),
 }
 
 impl FromStr for KeyRef {
@@ -52,8 +56,10 @@ impl FromStr for KeyRef {
       nonempty(rest).map(Self::Test)
     } else if let Some(rest) = text.strip_prefix("se:") {
       nonempty(rest).map(Self::SecureEnclave)
+    } else if let Some(rest) = text.strip_prefix("piv:") {
+      nonempty(rest).map(Self::Piv)
     } else {
-      Err(format!("`{text}`: expected `test:<file>` or `se:<file>`"))
+      Err(format!("`{text}`: expected `test:<file>`, `se:<file>` or `piv:<file>`"))
     }
   }
 }
@@ -63,6 +69,7 @@ impl fmt::Display for KeyRef {
     match self {
       Self::Test(path) => write!(f, "test:{}", path.display()),
       Self::SecureEnclave(path) => write!(f, "se:{}", path.display()),
+      Self::Piv(path) => write!(f, "piv:{}", path.display()),
     }
   }
 }
@@ -86,9 +93,11 @@ pub(crate) fn composite_key(key: &KeyRef, role: KeyRole) -> CliResult<CompositeK
   match key {
     KeyRef::Test(path) => test_keys::composite(path, role),
     #[cfg(target_os = "macos")]
-    KeyRef::SecureEnclave(path) => crate::enclave::composite(path, role),
+    KeyRef::SecureEnclave(path) => crate::enclave::composite(path, role, false),
+    #[cfg(target_os = "macos")]
+    KeyRef::Piv(path) => crate::enclave::composite(path, role, true),
     #[cfg(not(target_os = "macos"))]
-    KeyRef::SecureEnclave(_) => Err(no_secure_enclave()),
+    KeyRef::SecureEnclave(_) | KeyRef::Piv(_) => Err(no_secure_enclave()),
   }
 }
 
@@ -100,24 +109,27 @@ pub(crate) fn es256_key(key: &KeyRef) -> CliResult<Box<dyn Es256Signer>> {
     KeyRef::SecureEnclave(path) => crate::enclave::p256(path),
     #[cfg(not(target_os = "macos"))]
     KeyRef::SecureEnclave(_) => Err(no_secure_enclave()),
+    KeyRef::Piv(_) => Err(CliError::Usage(
+      "`piv:` keys are P-384: a DPoP key must be P-256".to_owned(),
+    )),
   }
 }
 
 #[cfg(not(target_os = "macos"))]
 fn no_secure_enclave() -> CliError {
-  CliError::Usage("`se:` keys: not built with secure-enclave".to_owned())
+  CliError::Usage("`se:` and `piv:` keys: not built with secure-enclave".to_owned())
 }
 
 pub(crate) fn seal_enrollment(key: &KeyRef, out: &Path) -> CliResult {
   #[cfg(target_os = "macos")]
-  if let KeyRef::SecureEnclave(path) = key {
+  if let KeyRef::SecureEnclave(path) | KeyRef::Piv(path) = key {
     let input = Zeroizing::new(files::arg_or_stdin(None, "enrollment response")?);
-    let sealed = crate::enclave::seal(path, input.as_bytes())?;
+    let sealed = crate::enclave::seal(path, matches!(key, KeyRef::Piv(_)), input.as_bytes())?;
     return files::write_atomic(out, sealed.to_string().as_bytes(), Access::OwnerOnly, true);
   }
   let _ = (key, out);
   Err(CliError::Usage(
-    "seal-enrollment requires a macOS Secure Enclave device key".into(),
+    "seal-enrollment requires an `se:` or `piv:` device key on macOS".into(),
   ))
 }
 pub(crate) fn enrollment(key: &KeyRef, path: &Path) -> CliResult<keris_core::EnrollmentResponse> {
@@ -125,11 +137,30 @@ pub(crate) fn enrollment(key: &KeyRef, path: &Path) -> CliResult<keris_core::Enr
   let bytes = match key {
     KeyRef::Test(_) => Zeroizing::new(data.to_string().into_bytes()),
     #[cfg(target_os = "macos")]
-    KeyRef::SecureEnclave(key) => crate::enclave::open(key, &data)?,
+    KeyRef::SecureEnclave(key) => crate::enclave::open(key, false, &data)?,
+    #[cfg(target_os = "macos")]
+    KeyRef::Piv(key) => crate::enclave::open(key, true, &data)?,
     #[cfg(not(target_os = "macos"))]
-    KeyRef::SecureEnclave(_) => return Err(no_secure_enclave()),
+    KeyRef::SecureEnclave(_) | KeyRef::Piv(_) => return Err(no_secure_enclave()),
   };
   keris_core::EnrollmentResponse::from_json(&bytes).map_err(CliError::rejected)
+}
+
+/// A `Keris-PIV` field approving `action`, from the approval key `key` names.
+pub(crate) fn approve(
+  key: &KeyRef,
+  action: &keris_core::piv::Action,
+  challenge: keris_core::piv::Challenge,
+) -> CliResult<String> {
+  #[cfg(not(target_os = "macos"))]
+  let _ = (action, challenge);
+  match key {
+    #[cfg(target_os = "macos")]
+    KeyRef::Piv(path) => crate::enclave::approve(path, action, challenge),
+    #[cfg(not(target_os = "macos"))]
+    KeyRef::Piv(_) => Err(no_secure_enclave()),
+    _ => Err(CliError::Usage("--key: an approval key is `piv:<file>`".to_owned())),
+  }
 }
 
 /// What `keris keys create` makes.
@@ -141,6 +172,8 @@ pub(crate) enum Role {
   Sudo,
   /// A DPoP delegated key, P-256.
   Dpop,
+  /// The enterprise PIV approval key: a P-384 key in a YubiKey slot.
+  Approval,
   /// The issuer's access token signing key, `ES384+ML-DSA-87`.
   Issuer,
   /// The `ES384` key set root.
@@ -159,13 +192,14 @@ impl FromStr for Role {
       "device" => Self::Device,
       "sudo" => Self::Sudo,
       "dpop" => Self::Dpop,
+      "approval" => Self::Approval,
       "issuer" => Self::Issuer,
       "root-es384" => Self::RootEs384,
       "root-ml-dsa-87" => Self::RootMlDsa87,
       "encryption" => Self::Encryption,
       _ => {
         return Err(format!(
-          "`{text}`: expected device, sudo, dpop, issuer, root-es384, root-ml-dsa-87 or encryption"
+          "`{text}`: expected device, sudo, dpop, approval, issuer, root-es384, root-ml-dsa-87 or encryption"
         ));
       }
     })
@@ -174,8 +208,10 @@ impl FromStr for Role {
 
 /// Creates a key of `role` in `out`, which must not exist yet, and returns its public half. A
 /// client key (`device`, `sudo`, `dpop`) is created in `backend`; a server key needs `kid` when
-/// its role publishes one.
-pub(crate) fn create(role: Role, backend: &str, out: &Path, kid: Option<&str>) -> CliResult<Value> {
+/// its role publishes one, and the `piv` backend needs the `slot` that holds the P-384 key.
+pub(crate) fn create(role: Role, backend: &str, out: &Path, kid: Option<&str>, slot: Option<&str>) -> CliResult<Value> {
+  #[cfg(not(target_os = "macos"))]
+  let _ = slot;
   let server_kid = || -> CliResult<ServerKeyId> {
     let kid = kid.ok_or_else(|| CliError::Usage("this role needs --kid".to_owned()))?;
     kid
@@ -187,10 +223,20 @@ pub(crate) fn create(role: Role, backend: &str, out: &Path, kid: Option<&str>) -
       "test" => test_keys::create(role, out)?,
       #[cfg(target_os = "macos")]
       "se" => crate::enclave::create(role)?,
+      #[cfg(target_os = "macos")]
+      "piv" => crate::enclave::create_piv(role, slot)?,
       #[cfg(not(target_os = "macos"))]
-      "se" => return Err(no_secure_enclave()),
-      other => return Err(CliError::Usage(format!("--backend `{other}`: expected test or se"))),
+      "se" | "piv" => return Err(no_secure_enclave()),
+      other => {
+        return Err(CliError::Usage(format!(
+          "--backend `{other}`: expected test, se or piv"
+        )));
+      }
     },
+    #[cfg(target_os = "macos")]
+    Role::Approval => crate::enclave::create_approval(slot)?,
+    #[cfg(not(target_os = "macos"))]
+    Role::Approval => return Err(no_secure_enclave()),
     Role::Issuer => {
       let kid = server_kid()?;
       let ec = random_p384_scalar()?;
@@ -471,7 +517,10 @@ mod tests {
   fn key_references_parse() {
     assert_eq!("test:a.json".parse(), Ok(KeyRef::Test(PathBuf::from("a.json"))));
     assert_eq!("se:keys".parse(), Ok(KeyRef::SecureEnclave(PathBuf::from("keys"))));
-    for bad in ["test:", "se:", "a.json", "file:a.json", ""] {
+    assert_eq!("piv:keys".parse(), Ok(KeyRef::Piv(PathBuf::from("keys"))));
+    assert_eq!(KeyRef::Piv(PathBuf::from("a")).to_string(), "piv:a");
+    assert!(es256_key(&KeyRef::Piv(PathBuf::from("a"))).is_err());
+    for bad in ["test:", "se:", "piv:", "a.json", "file:a.json", ""] {
       assert!(bad.parse::<KeyRef>().is_err(), "{bad}");
     }
     assert_eq!(KeyRef::Test(PathBuf::from("a")).to_string(), "test:a");

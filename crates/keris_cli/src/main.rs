@@ -133,6 +133,46 @@ pub(crate) enum MintKind {
   Exchange(MintExchange),
   Dpop(MintDpop),
   Request(MintRequest),
+  Piv(MintPiv),
+}
+
+/// Mint a Keris-PIV approval field with a YubiKey
+///
+/// The enterprise PIV approval of an enrollment, a renewal or one privileged request, for a
+/// single-use server challenge. Asks for the PIN, unless KERIS_PIV_PIN holds it, and needs a touch. Prints the field
+/// value; never reuse it across retries.
+#[derive(Args, Debug)]
+pub(crate) struct MintPiv {
+  /// For sudo and access: the sudo or access token; read from standard input when omitted
+  token: Option<String>,
+  /// The approval key, `piv:<file>`, from `keris keys create --role approval`
+  #[usage(long)]
+  key: KeyRef,
+  /// enroll, renew, sudo (a direct sudo token) or access (an exchanged access token)
+  #[usage(long)]
+  action: String,
+  /// The server challenge's nonce: 32 bytes as base64url
+  #[usage(long)]
+  nonce: String,
+  /// The server challenge's issuance time, in seconds since the epoch
+  #[usage(long)]
+  issued_at: u64,
+  /// For enroll and renew: a file holding the signed statement
+  #[usage(long)]
+  statement: Option<PathBuf>,
+  /// For enroll and renew: a file holding the device possession proof
+  #[usage(long)]
+  device_token: Option<PathBuf>,
+  /// For enroll and renew: the certificate request, DER or PEM
+  #[usage(long)]
+  csr: Option<PathBuf>,
+  /// For access: a file holding exactly the request's signature base, as `keris mint request`
+  /// prints it in signature_base
+  #[usage(long)]
+  signature_base: Option<PathBuf>,
+  /// For sudo and access: the mTLS client certificate, DER or PEM
+  #[usage(long)]
+  client_cert: Option<PathBuf>,
 }
 
 /// Mint an SSH token, signed by `ssh-keygen -Y sign`
@@ -498,12 +538,17 @@ pub(crate) struct SealEnrollment {
 /// Writes the key file owner-only and prints the public key as JSON.
 #[derive(Args, Debug)]
 pub(crate) struct KeysCreate {
-  /// device, sudo, dpop, issuer, root-es384, root-ml-dsa-87 or encryption
+  /// device, sudo, dpop, approval (a YubiKey PIV approval key; needs --slot; asks for the PIN unless KERIS_PIV_PIN holds it),
+  /// issuer, root-es384, root-ml-dsa-87 or encryption
   #[usage(long)]
   role: Role,
-  /// For device, sudo and dpop keys: test (needs insecure-test-keys) or se
+  /// For device, sudo and dpop keys: test (needs insecure-test-keys), se, or piv for a
+  /// YubiKey (device and sudo only; needs --slot, and KERIS_PIV_PIN if the slot asks for a PIN)
   #[usage(long, default = "se")]
   backend: String,
+  /// For the piv backend and the approval role: the slot holding a P-384 key generated on the token, such as 9a or 82
+  #[usage(long)]
+  slot: Option<String>,
   /// For issuer and encryption keys: the key ID the key set publishes
   #[usage(long)]
   kid: Option<String>,
@@ -524,8 +569,14 @@ fn main() -> ExitCode {
     }) => keys::seal_enrollment(&args.key, &args.out),
     Command::Keys(Keys {
       kind: KeysKind::Create(args),
-    }) => keys::create(args.role, &args.backend, &args.out, args.kid.as_deref())
-      .and_then(|public| files::print_json(&public)),
+    }) => keys::create(
+      args.role,
+      &args.backend,
+      &args.out,
+      args.kid.as_deref(),
+      args.slot.as_deref(),
+    )
+    .and_then(|public| files::print_json(&public)),
   };
   match result {
     Ok(()) => ExitCode::SUCCESS,

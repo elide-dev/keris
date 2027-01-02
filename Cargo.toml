@@ -30,6 +30,8 @@ sha2 = { version = "0.11.3", default-features = false }
 # keris_minter's `software-keys` test facility signs with it.
 ed25519-dalek = { version = "3.0.0", default-features = false }
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
+# keris_minter's `piv` feature: the system PC/SC service, on macOS and Windows only.
+pcsc = { version = "2.9.0" }
 # Pinned exactly: keris_issuer's hedged signing calls `ExpandedSigningKey::sign_internal` with the
 # caller's 32 random bytes, which upstream marks "TODO: only expose based on a feature", and
 # keris_minter's test keys derive from seeds through `from_seed`. A release that moves or changes
