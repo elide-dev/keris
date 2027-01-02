@@ -16,6 +16,7 @@ mod tests {
     let config = dir.join("gitconfig");
     let run = |args: &[&str]| {
       Command::new(&bin)
+        .current_dir(&dir)
         .args(args)
         .env("GIT_CONFIG_GLOBAL", &config)
         .env("ELIDE_CLOUD_ACCESS_TOKEN", "fixture")

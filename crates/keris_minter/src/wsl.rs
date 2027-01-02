@@ -1,5 +1,5 @@
-//! Windows TPM provider for Linux clients under WSL. Only the classical half
-//! of a composite device key. No resident process and no private key bytes.
+//! Windows TPM provider for Linux clients under WSL. Includes the classical half
+//! of a composite device key and a TPM-wrapped ML-DSA seed.
 
 use std::io::{self, Write};
 use std::process::{Command, Stdio};
@@ -9,6 +9,10 @@ use keris_core::{Algorithm, Curve, EcPublicJwk, TokenType};
 use p384::ecdsa::{Signature, VerifyingKey, signature::Verifier as _};
 
 use crate::UnsignedCompositeToken;
+
+#[path = "wsl_pq.rs"]
+mod pq;
+pub use pq::WrappedDeviceKey;
 
 const HOST: &str = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
 
