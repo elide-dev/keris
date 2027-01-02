@@ -68,7 +68,7 @@ pub use exchange::exchange_request_body;
 pub use httpsig::{DEFAULT_SIGNATURE_LABEL, RequestSignature, RequestSignatureBuilder, UnsignedRequestSignature};
 pub use jti::{DpopJti, Jti, MAX_JTI_BYTES, MIN_DPOP_JTI_BYTES, MIN_JTI_BYTES};
 pub use keris_core::{DeviceSecret, MAX_ENROLLMENT_BYTES, MAX_TOKEN_BYTES, TokenType};
-pub use signer::{CompositeSigner, Es256Signer, SshSigner};
+pub use signer::{CompositeSigner, Es256Signer, PivSigner, SshSigner, piv_field};
 pub use ssh::SshTokenBuilder;
 pub use sudo::SudoTokenBuilder;
 pub use unsigned::{UnsignedCompositeToken, UnsignedDpopProof, UnsignedSshToken};
