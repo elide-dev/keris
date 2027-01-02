@@ -283,7 +283,12 @@ fn malformed_or_unsupported_keys_are_rejected() {
   off_curve[31] ^= 1;
   let compressed = [&[0x00, 0x02 | (y[31] & 1)][..], x].concat();
   for (name, key) in [
-    ("P-384", spki(EC_P384, &[&[0x00, 0x04][..], &[1u8; 96]].concat())),
+    ("P-384 compressed", spki(EC_P384, &[0, 2])),
+    ("P-384 truncated", spki(EC_P384, &[0, 4])),
+    (
+      "P-384 off curve",
+      spki(EC_P384, &[&[0x00, 0x04][..], &[1u8; 96]].concat()),
+    ),
     (
       "RSA",
       spki(

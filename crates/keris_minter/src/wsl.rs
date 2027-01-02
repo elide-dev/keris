@@ -24,8 +24,13 @@ fn invalid() -> io::Error {
 }
 
 fn invoke(op: &str, handle: u128, data: &[u8]) -> io::Result<(EcPublicJwk, [u8; 96])> {
-  let mut child = Command::new(HOST)
-    .args(["-NoProfile", "-NonInteractive", "-Command", include_str!("wsl.ps1")])
+  let mut command = Command::new(HOST);
+  command.args(["-NoProfile", "-NonInteractive", "-Command", include_str!("wsl.ps1")]);
+  #[cfg(test)]
+  if tests::FIXTURE.get() {
+    command = tests::fixture(data);
+  }
+  let mut child = command
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::null())
@@ -104,6 +109,64 @@ impl TpmDevice {
 
 #[cfg(test)]
 mod tests {
+  use super::*;
+  use keris_core::{CompositeKeyId, KeyRole};
+  use p384::ecdsa::{SigningKey, signature::Signer as _};
+
+  std::thread_local! {
+    pub(super) static FIXTURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+  }
+
+  pub(super) fn fixture(data: &[u8]) -> Command {
+    let signing = SigningKey::from_slice(&[7; 48]).unwrap();
+    let point = signing.verifying_key().to_sec1_point(false);
+    let blob = [b"ECS3\x30\x00\x00\x00".as_slice(), &point.as_bytes()[1..]].concat();
+    let signature: Signature = signing.sign(data);
+    let mut mock = Command::new("/bin/sh");
+    mock.args([
+      "-c",
+      r#"read op && read handle && read input || exit 1
+      test "$input" = "$1" || exit 1
+      case "$handle" in
+        *1) echo "$2"; echo "$3";;
+        *2) echo "$2"; echo "$3"; echo extra;;
+        *3) exit 1;;
+        *) echo invalid;;
+      esac"#,
+      "fixture",
+      &Base64::encode_string(data),
+      &Base64::encode_string(&blob),
+      &Base64::encode_string(&signature.to_bytes()),
+    ]);
+    mock
+  }
+
+  #[test]
+  #[cfg(not(miri))]
+  fn cng_protocol_and_pin_binding() {
+    FIXTURE.set(true);
+    TpmDevice::probe(1).unwrap();
+    for handle in [2, 3, 4] {
+      assert!(TpmDevice::probe(handle).is_err());
+    }
+    let enrolled = TpmDevice::create(1).unwrap();
+    let device = TpmDevice::restore(1, enrolled.public_key().clone());
+    let make = |alg| {
+      UnsignedCompositeToken::new(
+        TokenType::Device,
+        alg,
+        CompositeKeyId::new(KeyRole::Device, [0; 32]),
+        "header.payload".into(),
+      )
+    };
+    let token = make(Algorithm::Es384MlDsa87);
+    assert!(device.sign_device(&token).is_ok());
+    assert!(device.sign_device(&make(Algorithm::Es256MlDsa87)).is_err());
+    let other = EcPublicJwk::new(Curve::P384, &[1; 48], &[2; 48]).unwrap();
+    assert!(TpmDevice::restore(1, other).sign_device(&token).is_err());
+    FIXTURE.set(false);
+  }
+
   #[test]
   #[ignore = "requires WSL interop and a physical P-384 Windows TPM"]
   fn windows_tpm() {
